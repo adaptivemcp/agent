@@ -323,12 +323,11 @@ async function publish(otp: string | undefined, dryRun: boolean, github: boolean
         "finishing the commit, tag and notes",
     );
   } else {
-    run("pnpm", [
+    run("npm", [
       "publish",
       "--access",
       "public",
-      // package.json carries the new version, so the tree is dirty by design.
-      "--no-git-checks",
+      "--ignore-scripts",
       ...(otp ? ["--otp", otp] : []),
     ]);
   }
