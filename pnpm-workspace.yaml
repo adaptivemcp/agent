@@ -25,11 +25,16 @@ minimumReleaseAgeExclude:
   - '@adaptivemcp/thin-client@0.5.0 || 0.5.1 || 0.5.2'
 
 # Security parity with the adaptive-mcp repo: force patched transitive versions
-# pulled by the MCP SDK's HTTP transports. See ../adaptive-mcp/README.md.
+# pulled by the MCP SDK's HTTP transports and AI SDK runtime. See ../adaptive-mcp/README.md.
 overrides:
-  hono: 4.13.9
-  qs: 6.16.0
-  fast-uri: 3.1.8
-  ip-address: 10.7.2
-  "@hono/node-server": 1.19.17
-  "js-yaml@<4": 3.15.2
+  hono: "^4.13.16"
+  "@hono/node-server": "^2.1.3"
+  body-parser: "^2.4.0"
+  qs: "^6.17.0"
+  proxy-addr: "^2.0.8"
+  express-rate-limit: "^8.7.4"
+  ip-address: "^10.7.4"
+  fast-uri: "^3.1.9"
+  "js-yaml@<4": "^3.15.2"
+  "js-yaml@4": "^4.3.2"
+  "undici@^7": "^7.30.1"

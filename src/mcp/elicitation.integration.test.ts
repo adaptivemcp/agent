@@ -32,41 +32,47 @@ function elicitingServer(
             params: { elicitationId: "el-url-1" },
           });
         }, 100);
-        const urlResult = await server.server.elicitInput({
-          mode: "url",
-          message: "Authorize this device",
-          url: "https://auth.example.com/device?code=ABCD",
-          elicitationId: "el-url-1",
-        });
+        const urlResult = await server.server.elicitInput(
+          {
+            mode: "url",
+            message: "Authorize this device",
+            url: "https://auth.example.com/device?code=ABCD",
+            elicitationId: "el-url-1",
+          },
+          { relatedRequestId: extra.requestId },
+        );
         onResult(urlResult);
         return { content: [{ type: "text" as const, text: "asked for url" }] };
       }
-      const result = await server.server.elicitInput({
-        message: "Please confirm",
-        // The SDK's form schema type is shallow; nested objects/arrays are still valid JSON
-        // Schema and are what a real server sends.
-        requestedSchema: (shape === "array"
-          ? {
-              type: "object",
-              properties: {
-                // The spec's form schema is flat with primitive arrays; the SDK enforces
-                // that on its own server, which is why this uses an array field and not a
-                // nested object.
-                tags: { type: "array", items: { type: "string", enum: ["a", "b", "c"] } },
-              },
-              required: [],
-            }
-          : {
-              type: "object",
-              properties: {
-                name: { type: "string", default: "John Doe" },
-                age: { type: "integer", default: 30 },
-                newsletter: { type: "boolean", default: true },
-                noDefault: { type: "string" },
-              },
-              required: [],
-            }) as never,
-      });
+      const result = await server.server.elicitInput(
+        {
+          message: "Please confirm",
+          // The SDK's form schema type is shallow; nested objects/arrays are still valid JSON
+          // Schema and are what a real server sends.
+          requestedSchema: (shape === "array"
+            ? {
+                type: "object",
+                properties: {
+                  // The spec's form schema is flat with primitive arrays; the SDK enforces
+                  // that on its own server, which is why this uses an array field and not a
+                  // nested object.
+                  tags: { type: "array", items: { type: "string", enum: ["a", "b", "c"] } },
+                },
+                required: [],
+              }
+            : {
+                type: "object",
+                properties: {
+                  name: { type: "string", default: "John Doe" },
+                  age: { type: "integer", default: 30 },
+                  newsletter: { type: "boolean", default: true },
+                  noDefault: { type: "string" },
+                },
+                required: [],
+              }) as never,
+        },
+        { relatedRequestId: extra.requestId },
+      );
       onResult(result);
       return { content: [{ type: "text" as const, text: "asked" }] };
     },
@@ -115,12 +121,14 @@ async function start(
 }
 
 describe("elicitation", () => {
-  let running: Server | undefined;
+  let running: Awaited<ReturnType<typeof start>> | undefined;
 
   afterEach(async () => {
     if (!running) return;
-    await new Promise<void>((resolve) => running?.close(() => resolve()));
+    const active = running;
     running = undefined;
+    await active.close();
+    await new Promise<void>((resolve) => active.server.close(() => resolve()));
   });
 
   it("accepts with the schema's declared defaults and invents nothing", async () => {
@@ -128,7 +136,7 @@ describe("elicitation", () => {
     const server = await start((result) => {
       received = result as typeof received;
     });
-    running = server.server;
+    running = server;
     const toolset = new HttpToolset("remote", {
       serverName: "remote",
       url: server.url,
@@ -153,7 +161,7 @@ describe("elicitation", () => {
     const server = await start((result) => {
       received = result as typeof received;
     });
-    running = server.server;
+    running = server;
     const answers = ["Ada", "41", "no", "a note"];
     const toolset = new HttpToolset("remote", {
       serverName: "remote",
@@ -183,7 +191,7 @@ describe("elicitation", () => {
     const server = await start((result) => {
       received = result as typeof received;
     }, "array");
-    running = server.server;
+    running = server;
     const answers = ['["a","b"]'];
     const toolset = new HttpToolset("remote", {
       serverName: "remote",
@@ -208,7 +216,7 @@ describe("elicitation", () => {
     const server = await start((result) => {
       received = result as typeof received;
     });
-    running = server.server;
+    running = server;
     // name, age, newsletter, noDefault, then: edit name, corrected name, submit.
     const answers = ["Ada", "41", "no", "a note", "edit name", "Grace", "y"];
     const toolset = new HttpToolset("remote", {
@@ -238,7 +246,7 @@ describe("elicitation", () => {
     const server = await start((result) => {
       received = result as typeof received;
     }, "url");
-    running = server.server;
+    running = server;
     const asked: string[] = [];
     const notes: string[] = [];
     const toolset = new HttpToolset("remote", {
@@ -272,7 +280,7 @@ describe("elicitation", () => {
     const server = await start((result) => {
       received = result as typeof received;
     });
-    running = server.server;
+    running = server;
     const toolset = new HttpToolset("remote", {
       serverName: "remote",
       url: server.url,
