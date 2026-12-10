@@ -781,6 +781,75 @@ describe("cli, end to end and offline", () => {
     rmSync(dir, { recursive: true, force: true });
   }, 30_000);
 
+  it("honours --models <file>, and rejects an unknown --model by name", async () => {
+    // Help: "`--models <file>  Catalog file of model integrations (JSON)`" and
+    // "`--model <id>`". The loader has unit tests; what had none is the command a user runs —
+    // a catalog file that is parsed but never used would look exactly like a missing one.
+    const dir = mkdtempSync(join(tmpdir(), "agent-e2e-models-"));
+    const catalogFile = join(dir, "models.json");
+    model = new StubModelServer({
+      toolName: "fixture_fixture_echo",
+      toolInput: { text: "hi" },
+      finalText: "echoed hi",
+    });
+    const baseUrl = await model.start();
+    writeFileSync(
+      catalogFile,
+      JSON.stringify({
+        models: [
+          {
+            id: "fixture-catalog",
+            label: "Fixture catalog",
+            provider: "openai-compatible",
+            baseURL: baseUrl,
+            model: "fixture-model",
+            apiKeyEnv: "FIXTURE_CATALOG_KEY",
+            costWeight: 1,
+            latencyWeight: 1,
+          },
+        ],
+        default: "fixture-catalog",
+      }),
+    );
+
+    // The id exists only in the file, and its endpoint is the stub: the turn can only run if
+    // the file was read.
+    const run = await runCli(
+      [
+        "--prompt",
+        "echo hi",
+        "--server",
+        serverSpec(),
+        "--models",
+        catalogFile,
+        "--model",
+        "fixture-catalog",
+        "--no-ollama",
+        "--no-stream",
+        "--db",
+        ":memory:",
+        "--session",
+        "cli-e2e-models",
+        "--max-steps",
+        "2",
+      ],
+      { FIXTURE_CATALOG_KEY: "test-key" },
+    );
+
+    expect(run.code, run.stderr).toBe(0);
+    expect(run.stdout).toContain("echoed hi");
+
+    // The unknown-model path is a config error that names the id and what is available.
+    const unknown = await runCli(["--prompt", "hi", "--model", "nope", "--no-ollama"], {
+      LLAMA_API_KEY: "k",
+    });
+    expect(unknown.code).toBe(3);
+    expect(unknown.stderr).toContain('unknown model "nope"');
+    expect(unknown.stderr).toContain("Available: local");
+
+    rmSync(dir, { recursive: true, force: true });
+  }, 30_000);
+
   it("stops a turn at --max-steps and names the guard in the summary", async () => {
     // Help: "`--max-steps <n>  Max agent steps per turn (default: 8)`". A model that always
     // asks for a tool would otherwise run to the default; the footer is where a host learns
