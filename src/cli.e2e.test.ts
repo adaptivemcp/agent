@@ -850,6 +850,56 @@ describe("cli, end to end and offline", () => {
     rmSync(dir, { recursive: true, force: true });
   }, 30_000);
 
+  it("injects learned tool context, and --no-context leaves it out", async () => {
+    // Help: "`--no-context  Don't inject learned tool context into the prompt`". The learned
+    // block is derived from recorded usage, so this needs a turn that used a tool and a
+    // file-backed store to carry it into the next run.
+    const dir = mkdtempSync(join(tmpdir(), "agent-e2e-context-flag-"));
+    const db = join(dir, "agent.db");
+    const stub = new StubModelServer({
+      toolName: "fixture_fixture_echo",
+      toolInput: { text: "hi" },
+      finalText: "echoed hi",
+    });
+    model = stub;
+    const baseUrl = await stub.start();
+    const run = (session: string, extra: string[] = []) =>
+      runCli([
+        "--prompt",
+        "echo hi",
+        "--server",
+        serverSpec(),
+        "--base-url",
+        baseUrl,
+        "--api-key",
+        "test-key",
+        "--no-ollama",
+        "--no-stream",
+        "--db",
+        db,
+        "--session",
+        session,
+        "--max-steps",
+        "2",
+        ...extra,
+      ]);
+    const systemMessage = () =>
+      stub.requests.at(-1)?.messages.find((message) => message.role === "system")?.content ?? "";
+
+    expect((await run("cli-e2e-context-first")).code).toBe(0);
+
+    // The second run on the same store carries what the first learned.
+    expect((await run("cli-e2e-context-second")).code).toBe(0);
+    expect(systemMessage()).toContain("Learned from observed tool usage:");
+    expect(systemMessage()).toContain("fixture_fixture_echo");
+
+    // The flag suppresses it; the prompt is otherwise the same.
+    expect((await run("cli-e2e-context-third", ["--no-context"])).code).toBe(0);
+    expect(systemMessage()).not.toContain("Learned from observed tool usage:");
+
+    rmSync(dir, { recursive: true, force: true });
+  }, 30_000);
+
   it("stops a turn at --max-steps and names the guard in the summary", async () => {
     // Help: "`--max-steps <n>  Max agent steps per turn (default: 8)`". A model that always
     // asks for a tool would otherwise run to the default; the footer is where a host learns
