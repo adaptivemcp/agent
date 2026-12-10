@@ -540,6 +540,61 @@ describe("cli, end to end and offline", () => {
     rmSync(dir, { recursive: true, force: true });
   }, 30_000);
 
+  it("persists the conversation with --history and restores it on the next run", async () => {
+    // Help: "`--history <file>` Persist/restore the conversation (JSON)". The restore path
+    // had no test, so a REPL that dropped it would lose every session silently.
+    const dir = mkdtempSync(join(tmpdir(), "agent-e2e-history-"));
+    const historyFile = join(dir, "history.json");
+    model = new StubModelServer({ respond: () => ({ text: "done" }) });
+    const baseUrl = await model.start();
+    const common = [
+      "--server",
+      serverSpec(),
+      "--base-url",
+      baseUrl,
+      "--api-key",
+      "test-key",
+      "--no-ollama",
+      "--no-stream",
+      "--db",
+      ":memory:",
+      "--session",
+      "cli-e2e-history",
+      "--history",
+      historyFile,
+    ];
+
+    const first = await runReplCli(common, [
+      { after: "you> ", send: "say hello\n" },
+      { after: "you> ", send: "/exit\n" },
+    ]);
+
+    expect(first.code).toBe(0);
+    // The file is the conversation, not a log: system prompt, the user's turn, the answer.
+    const saved = JSON.parse(readFileSync(historyFile, "utf8")) as Array<{
+      role: string;
+      content: string;
+    }>;
+    expect(saved.map((message) => message.role)).toEqual(["system", "user", "assistant"]);
+    expect(saved[1]?.content).toBe("say hello");
+    expect(saved[2]?.content).toBe("done");
+
+    // A second process, same file: the model must see the restored turn.
+    const before = model.requests.length;
+    const second = await runReplCli(common, [
+      { after: "you> ", send: "again\n" },
+      { after: "you> ", send: "/exit\n" },
+    ]);
+
+    expect(second.code).toBe(0);
+    const restored = model.requests[before]?.messages.map((message) => message.content) ?? [];
+    expect(restored).toContain("say hello");
+    expect(restored).toContain("done");
+    expect(restored.at(-1)).toBe("again");
+
+    rmSync(dir, { recursive: true, force: true });
+  }, 30_000);
+
   it("wires the child runner for a mode that implies delegation", async () => {
     // `--mode route` implies `--task`, so the tool list has `delegate_task`. The
     // runner behind it has to be wired from the same decision, or the tool the
