@@ -195,80 +195,114 @@ describe("TieredSystemOneBackend.answer", () => {
   }, 5_000);
 
   it("fails within the shared budget when every tier hangs", async () => {
-    const budgetMs = 150;
-    const tiered = new TieredSystemOneBackend([fake("local", 0, hang), fake("remote", 1, hang)], {
-      budgetMs,
-    });
+    // Exact, not "less than 3x": with fake timers both attempts together are the budget.
+    vi.useFakeTimers();
+    try {
+      const budgetMs = 150;
+      const tiered = new TieredSystemOneBackend([fake("local", 0, hang), fake("remote", 1, hang)], {
+        budgetMs,
+      });
 
-    const started = Date.now();
-    const error = await tiered.answer({}, {}).catch((e: unknown) => e);
-    const elapsed = Date.now() - started;
+      const started = Date.now();
+      const pending = tiered.answer({}, {}).catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(budgetMs);
+      const error = await pending;
+      const elapsed = Date.now() - started;
 
-    expect(error).toBeInstanceOf(AggregateError);
-    expect((error as AggregateError).errors).toHaveLength(2);
-    // Both attempts together ≈ budget — failover never doubles the latency.
-    expect(elapsed).toBeLessThan(budgetMs * 3);
+      expect(error).toBeInstanceOf(AggregateError);
+      expect((error as AggregateError).errors).toHaveLength(2);
+      // Failover never doubles the latency: both attempts together are the budget.
+      expect(elapsed).toBeLessThanOrEqual(budgetMs);
+    } finally {
+      vi.useRealTimers();
+    }
   }, 5_000);
 
   it("splits the budget evenly: the primary's own attempt is capped at half", async () => {
-    // README: the budget "is split across the tiers". The existing test proves the whole
-    // call fits in the budget; this pins the arithmetic — with two tiers the first slice is
-    // exactly budget/2, so a hung primary fails at 200ms of a 400ms budget, not at 400.
-    const budgetMs = 400;
-    const tiered = new TieredSystemOneBackend([fake("local", 0, hang), fake("remote", 1, hang)], {
-      budgetMs,
-    });
+    // README: the budget "is split across the tiers". This pins the arithmetic — with two
+    // tiers the first slice is exactly budget/2, and the fallback gets the other half, not
+    // half of what was left.
+    //
+    // Fake timers, because the real thing is not reproducible: a 200ms timer can fire at
+    // 199ms or 205ms, and the second slice moves with it (this assertion once saw 201ms).
+    vi.useFakeTimers();
+    try {
+      const budgetMs = 400;
+      const tiered = new TieredSystemOneBackend([fake("local", 0, hang), fake("remote", 1, hang)], {
+        budgetMs,
+      });
 
-    const error = await tiered.answer({}, {}).catch((e: unknown) => e);
-    const errors = (error as AggregateError).errors as Error[];
+      // Attach the handler *before* advancing: the fake clock fires the rejection while
+      // the promise is only referenced by `pending`, and an unhandled rejection fails the run.
+      const pending = tiered.answer({}, {}).catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(budgetMs / 2); // the primary's slice
+      await vi.advanceTimersByTimeAsync(budgetMs / 2); // the fallback's own slice
+      const error = await pending;
+      const errors = (error as AggregateError).errors as Error[];
 
-    expect(errors[0]?.message).toBe(`system one: tier attempt exceeded ${budgetMs / 2}ms`);
-    // And the fallback gets the other half — not half of what the primary left, which is
-    // what a `budget / tiers` slice would give it (~100ms of a 400ms budget).
-    const second = Number(/exceeded (\d+)ms/.exec(errors[1]?.message ?? "")?.[1]);
-    expect(second).toBeGreaterThan(150);
-    expect(second).toBeLessThanOrEqual(budgetMs / 2);
+      expect(errors[0]?.message).toBe(`system one: tier attempt exceeded ${budgetMs / 2}ms`);
+      expect(errors[1]?.message).toBe(`system one: tier attempt exceeded ${budgetMs / 2}ms`);
+    } finally {
+      vi.useRealTimers();
+    }
   }, 5_000);
 
   it("defaults to the documented 8000ms budget", async () => {
     // The doc claim is a number, so it is worth a test: with the default, the first tier's
     // slice is 4000ms. A smaller default (or no budget at all) would return in ~0ms here.
-    const tiered = new TieredSystemOneBackend([
-      fake("local", 0, hang),
-      fake("remote", 1, async () => OK_RESPONSE),
-    ]);
+    vi.useFakeTimers();
+    try {
+      // The fallback stamps when it is called: advancing the fake clock to 4000 does not
+      // prove *when* the primary's timer fired (it could have fired at 500), so the elapsed
+      // time has to be read at the call, not after the advance.
+      const started = Date.now();
+      const observed: number[] = [];
+      const tiered = new TieredSystemOneBackend([
+        fake("local", 0, hang),
+        fake("remote", 1, async () => {
+          observed.push(Date.now() - started);
+          return OK_RESPONSE;
+        }),
+      ]);
 
-    const started = Date.now();
-    const response = await tiered.answer({}, {});
-    const elapsed = Date.now() - started;
+      const pending = tiered.answer({}, {}).catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(4_000); // the hung primary's slice
+      const response = await pending;
 
-    expect(response).toBe(OK_RESPONSE);
-    // The hung primary had to burn its 4000ms slice before the fallback ran.
-    expect(elapsed).toBeGreaterThanOrEqual(3_900);
-    expect(elapsed).toBeLessThan(8_000);
+      expect(response).toBe(OK_RESPONSE);
+      // Default 8000 → the first slice is 4000ms. A 1000ms default would stamp 500 here.
+      expect(observed).toEqual([4_000]);
+    } finally {
+      vi.useRealTimers();
+    }
   }, 15_000);
 
   it("a slow primary shortens the fallback's slice to what is left", async () => {
     // "a slow first tier … the remote tier still gets the rest": the fallback must receive
     // budget − elapsed, not a fresh slice. Here the primary fails at 250ms of a 600ms
-    // budget, so the fallback's attempt is capped near 350ms rather than 600ms.
-    const budgetMs = 600;
-    const slowFailure = fake("local", 0, async () => {
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      throw new Error("local down");
-    });
-    const tiered = new TieredSystemOneBackend([slowFailure, fake("remote", 1, hang)], {
-      budgetMs,
-    });
+    // budget, so the fallback's attempt is capped at exactly 350ms.
+    vi.useFakeTimers();
+    try {
+      const budgetMs = 600;
+      const slowFailure = fake("local", 0, async () => {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        throw new Error("local down");
+      });
+      const tiered = new TieredSystemOneBackend([slowFailure, fake("remote", 1, hang)], {
+        budgetMs,
+      });
 
-    const error = await tiered.answer({}, {}).catch((e: unknown) => e);
-    const errors = (error as AggregateError).errors as Error[];
-    expect(errors[0]?.message).toBe("local down");
+      const pending = tiered.answer({}, {}).catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(250); // the primary fails after 250ms
+      await vi.advanceTimersByTimeAsync(350); // 600 − 250, not a fresh 600 or 300
+      const error = await pending;
+      const errors = (error as AggregateError).errors as Error[];
 
-    const remaining = Number(/exceeded (\d+)ms/.exec(errors[1]?.message ?? "")?.[1]);
-    // Clearly the remainder, not a fresh 600 and not the even split's 300.
-    expect(remaining).toBeGreaterThan(150);
-    expect(remaining).toBeLessThan(400);
+      expect(errors[0]?.message).toBe("local down");
+      expect(errors[1]?.message).toBe("system one: tier attempt exceeded 350ms");
+    } finally {
+      vi.useRealTimers();
+    }
   }, 5_000);
 });
 
