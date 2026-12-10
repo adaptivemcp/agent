@@ -261,6 +261,57 @@ describe("cli, end to end and offline", () => {
     expect(model.requests).toHaveLength(0);
   }, 30_000);
 
+  it("seeds tool risk from --default-risk when the server declares none", async () => {
+    // Help: "`--default-risk <level>  Risk for tools whose server sends no MCP annotations`".
+    // The fixture's echo tool has no annotations, so this flag is the only signal the gate
+    // has — and the difference between `high` and `none` is whether the call may run at all.
+    model = new StubModelServer({
+      toolName: "fixture_fixture_echo",
+      toolInput: { text: "hi" },
+      finalText: "echoed hi",
+    });
+    const baseUrl = await model.start();
+    const run = (risk: string) =>
+      runCli([
+        "--prompt",
+        "echo hi",
+        "--server",
+        serverSpec(),
+        "--base-url",
+        baseUrl,
+        "--api-key",
+        "test-key",
+        "--no-ollama",
+        "--no-stream",
+        "--db",
+        ":memory:",
+        "--session",
+        `cli-e2e-default-risk-${risk}`,
+        "--max-steps",
+        "2",
+        "--default-risk",
+        risk,
+      ]);
+
+    // high: a tool with no annotations now requires confirmation, which a non-interactive
+    // run denies. Exit 4 is the documented "the gate denied a call" code.
+    const denied = await run("high");
+    expect(denied.code, denied.stderr).toBe(4);
+    expect(denied.stdout).toContain("denied by the approval gate");
+
+    // none: no assumption at all, so the same call runs.
+    const allowed = await run("none");
+    expect(allowed.code, allowed.stderr).toBe(0);
+    expect(allowed.stdout).toContain("echoed hi");
+
+    // The flag validates its value rather than silently falling back to medium.
+    const invalid = await runCli(["--default-risk", "extreme"]);
+    expect(invalid.code).toBe(2);
+    expect(invalid.stderr + invalid.stdout).toContain(
+      "--default-risk expects low|medium|high|none",
+    );
+  }, 30_000);
+
   it("keeps a task list the model wrote down in the store the run was given", async () => {
     const dir = mkdtempSync(join(tmpdir(), "agent-e2e-tasks-"));
     const db = join(dir, "agent.db");
