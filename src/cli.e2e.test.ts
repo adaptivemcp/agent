@@ -1103,6 +1103,44 @@ describe("cli, end to end and offline", () => {
     expect(badEnv.stderr).toContain('$SYSTEM1_BACKEND expects ollama|openai, got "bogus"');
   }, 30_000);
 
+  it("enters the REPL with -i/--interactive even when --prompt is given", async () => {
+    // Help: "`-i, --interactive  Force the interactive REPL`". A `--prompt` normally means a
+    // one-shot turn; the flag is the only way to override that, and the two modes look very
+    // different to a script.
+    model = new StubModelServer({ respond: () => ({ text: "done" }) });
+    const baseUrl = await model.start();
+    const common = [
+      "--prompt",
+      "say hi",
+      "--server",
+      serverSpec(),
+      "--base-url",
+      baseUrl,
+      "--api-key",
+      "test-key",
+      "--no-ollama",
+      "--no-stream",
+      "--db",
+      ":memory:",
+      "--session",
+      "cli-e2e-interactive",
+      "--max-steps",
+      "1",
+    ];
+
+    // `-i` is the documented short form, so the alias is what is exercised here.
+    const interactive = await runReplCli(["-i", ...common], [{ after: "you> ", send: "/exit\n" }]);
+    expect(interactive.code, interactive.stderr).toBe(0);
+    expect(interactive.stdout).toContain("interactive");
+    expect(interactive.stdout).toContain("you> ");
+
+    // Without it the same arguments are a one-shot turn: no REPL banner, no prompt.
+    const oneShot = await runCli(common);
+    expect(oneShot.code, oneShot.stderr).toBe(0);
+    expect(oneShot.stdout).not.toContain("interactive");
+    expect(oneShot.stdout).not.toContain("you> ");
+  }, 30_000);
+
   it("writes the derived tools-metadata view with --yaml, and only then", async () => {
     // Help: "`--yaml <path>  Write the derived tools-metadata view here`". The view is a
     // projection of the store written by the runtime, so a run is what produces it.
