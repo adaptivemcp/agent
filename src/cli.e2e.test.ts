@@ -888,6 +888,70 @@ describe("cli, end to end and offline", () => {
     rmSync(configHome, { recursive: true, force: true });
   }, 30_000);
 
+  it("lists skills with status, level, name, hash and the reason when untrusted", async () => {
+    // Help: "`--skills-list` Print the discovered skills, their level, hash and trust".
+    // The columns are the contract — a row that dropped `origin` or the reason would still
+    // look like a list.
+    const skillsDir = mkdtempSync(join(tmpdir(), "agent-e2e-skills-list-"));
+    for (const name of ["alpha", "beta"]) {
+      mkdirSync(join(skillsDir, name), { recursive: true });
+      writeFileSync(
+        join(skillsDir, name, "SKILL.md"),
+        `---\nname: ${name}\ndescription: ${name}\n---\n\n${name}.\n`,
+      );
+    }
+    const configHome = mkdtempSync(join(tmpdir(), "agent-e2e-skills-list-config-"));
+
+    const run = await runCli(
+      [
+        "--skills-list",
+        "--skills",
+        skillsDir,
+        "--skills-untrusted",
+        join(skillsDir, "beta"),
+        "--no-ollama",
+      ],
+      { XDG_CONFIG_HOME: configHome },
+    );
+
+    expect(run.code).toBe(0);
+    expect(run.stderr).toBe("");
+
+    const rows = run.stdout
+      .split("\n")
+      .filter((line) => line.includes("\t"))
+      .map((line) => line.split("\t"));
+    expect(rows, run.stdout).toHaveLength(2);
+
+    const byName = new Map(rows.map((cells) => [cells[2], cells]));
+    const trusted = byName.get("alpha");
+    expect(trusted, run.stdout).toBeDefined();
+    expect(trusted).toHaveLength(4);
+    expect(trusted?.slice(0, 3)).toEqual(["trusted", "project", "alpha"]);
+    expect(trusted?.[3]).toMatch(/^sha256:[a-f0-9]{64}$/);
+
+    const withheld = byName.get("beta");
+    expect(withheld, run.stdout).toBeDefined();
+    expect(withheld).toHaveLength(5);
+    expect(withheld?.slice(0, 3)).toEqual(["untrusted", "project", "beta"]);
+    expect(withheld?.[3]).toMatch(/^sha256:[a-f0-9]{64}$/);
+    // The reason is actionable: it names the flag that fixes it.
+    expect(withheld?.[4]).toContain("--skills-trust");
+
+    rmSync(skillsDir, { recursive: true, force: true });
+    rmSync(configHome, { recursive: true, force: true });
+  }, 30_000);
+
+  it("says when no skills are discovered", async () => {
+    const empty = mkdtempSync(join(tmpdir(), "agent-e2e-skills-empty-"));
+    const run = await runCli(["--skills-list", "--skills", empty, "--no-ollama"]);
+
+    expect(run.code).toBe(0);
+    expect(run.stdout.trim()).toBe("[skills] none discovered");
+
+    rmSync(empty, { recursive: true, force: true });
+  }, 30_000);
+
   it("lists the context catalog: what is loaded, and what could be", async () => {
     const skillsDir = mkdtempSync(join(tmpdir(), "agent-e2e-context-"));
     mkdirSync(join(skillsDir, "deploy"), { recursive: true });
@@ -1140,29 +1204,6 @@ describe("cli, end to end and offline", () => {
     expect(run.stdout).toMatch(/\d+ dropped by budget/);
     // The base section survives, and is the only thing counted.
     expect(run.stdout).toContain("loaded\tsection\tbase");
-  }, 30_000);
-
-  it("lists skills, with their level and hash, and needs no MCP server", async () => {
-    const configHome = mkdtempSync(join(tmpdir(), "agent-e2e-skill-list-"));
-    const skillsDir = mkdtempSync(join(tmpdir(), "agent-e2e-skill-list-src-"));
-    mkdirSync(join(skillsDir, "deploy"), { recursive: true });
-    writeFileSync(
-      join(skillsDir, "deploy", "SKILL.md"),
-      "---\nname: deploy\ndescription: Ship it\n---\n\nGo.\n",
-    );
-
-    // No --server and no model: inspecting skills is a host act, not a run.
-    const run = await runCli(["--skills-list", "--skills", skillsDir], {
-      XDG_CONFIG_HOME: configHome,
-    });
-
-    expect(run.code).toBe(0);
-    expect(run.stdout).toContain("deploy");
-    expect(run.stdout).toContain("trusted");
-    expect(run.stdout).toMatch(/sha256:[0-9a-f]{64}/);
-
-    rmSync(configHome, { recursive: true, force: true });
-    rmSync(skillsDir, { recursive: true, force: true });
   }, 30_000);
 
   it("withholds a skill from a directory marked untrusted, and says why", async () => {
