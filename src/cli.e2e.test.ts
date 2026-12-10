@@ -1161,6 +1161,45 @@ describe("cli, end to end and offline", () => {
     rmSync(dir, { recursive: true, force: true });
   }, 90_000);
 
+  it("rejects contradictory pause/resume combinations as usage errors", async () => {
+    // Same contract as `--deny` above: each of these would otherwise run something the
+    // caller did not ask for (`--yes` skipping the question they paused for, a resume that
+    // ignores the prompt, a pause with nobody to answer it, a store read with no store).
+    // Exit 2 is the documented "bad command line" class, and the message names the fix.
+    const dir = mkdtempSync(join(tmpdir(), "agent-e2e-usage-"));
+    const db = join(dir, "agent.db");
+    const cases = [
+      {
+        label: "--pause with --yes",
+        args: ["--pause", "--yes", "--prompt", "deploy", "--db", db, "--session", "s"],
+        message: '--yes means "never ask"',
+      },
+      {
+        label: "--resume with --prompt",
+        args: ["--resume", "sus-0000", "--prompt", "deploy", "--db", db, "--session", "s"],
+        message: "drop --prompt",
+      },
+      {
+        label: "--pause without a prompt",
+        args: ["--pause", "--db", db, "--session", "s"],
+        message: "--pause is for a non-interactive run",
+      },
+      {
+        label: "--suspensions without --db",
+        args: ["--suspensions"],
+        message: "need --db",
+      },
+    ] as const;
+
+    for (const { label, args, message } of cases) {
+      const run = await runCli([...args, "--no-ollama"]);
+      expect(run.code, label).toBe(2);
+      expect(run.stdout + run.stderr, label).toContain(message);
+    }
+
+    rmSync(dir, { recursive: true, force: true });
+  }, 60_000);
+
   it("rejects --deny without --resume as a usage error", async () => {
     // The flag only means something when answering a suspension; silently ignoring it would
     // make a script believe it refused a call that actually ran.
