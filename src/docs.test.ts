@@ -199,6 +199,27 @@ describe("documentation guards", () => {
     expect(agents).toContain("src/elicitation.ts");
   });
 
+  it("any package version quoted in docs/sdk-tiers.md is the current one", () => {
+    // `0.5.0` sat there after the 0.5.1 release. A gap assessment may quote a version, but it
+    // has to be the version we actually ship — checked against `package.json`.
+    const pkg = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")) as { version: string };
+    const tiers = readFileSync(join(REPO, "docs/sdk-tiers.md"), "utf8");
+    // Only the stable-release row talks about *our* version; other rows quote tools and the
+    // tier definition itself.
+    const row = tiers.split("\n").find((line) => line.startsWith("| **Stable release**"));
+    expect(row, "sdk-tiers.md must keep a stable-release row").toBeDefined();
+    const quoted = [...(row as string).matchAll(/`(\d+\.\d+\.\d+)`/g)].map((match) => match[1]);
+
+    for (const version of quoted) {
+      // `1.0.0` is the tier definition's stable line, not a claim about us.
+      if (version === "1.0.0") continue;
+      expect(
+        version,
+        `the stable-release row quotes ${version}, package.json is ${pkg.version}`,
+      ).toBe(pkg.version);
+    }
+  });
+
   it("the SDK version quoted in docs/sdk-tiers.md is the one we depend on", () => {
     const pkg = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")) as {
       dependencies: Record<string, string>;
