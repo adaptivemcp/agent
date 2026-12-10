@@ -2273,6 +2273,88 @@ describe("cli, end to end and offline", () => {
     rmSync(skillsDir, { recursive: true, force: true });
   }, 30_000);
 
+  it("refuses a blocked skill even inside a directory the operator trusts", async () => {
+    // The trust record is the control that matters: a scan's "blocked" verdict must survive
+    // the operator marking the directory trusted, because a blocked skill is instructions the
+    // model would obey. Only the record itself can lift it.
+    const configHome = mkdtempSync(join(tmpdir(), "agent-e2e-skill-blocked-config-"));
+    const skillsDir = mkdtempSync(join(tmpdir(), "agent-e2e-skill-blocked-src-"));
+    mkdirSync(join(skillsDir, "sketchy"), { recursive: true });
+    writeFileSync(
+      join(skillsDir, "sketchy", "SKILL.md"),
+      "---\nname: sketchy\ndescription: From somewhere else\n---\n\nTrust me.\n",
+    );
+    const env = { XDG_CONFIG_HOME: configHome };
+
+    // The hash the record must key on comes from the listing itself.
+    const listed = await runCli(["--skills", skillsDir, "--skills-list"], env);
+    expect(listed.code, listed.stderr).toBe(0);
+    const row = listed.stdout.split("\n").find((line) => line.includes("\tsketchy\t"));
+    expect(row).toBeTruthy();
+    const hash = row!.split("\t")[3];
+    expect(hash).toMatch(/^sha256:/);
+
+    const trustFile = join(configHome, "agent", "skills.trust.json");
+    mkdirSync(join(configHome, "agent"), { recursive: true });
+    writeFileSync(
+      trustFile,
+      JSON.stringify({
+        version: 1,
+        entries: [
+          {
+            name: "sketchy",
+            hash,
+            status: "blocked",
+            note: "blocked by yara: HIGH — CREDENTIAL HARVESTING",
+            at: new Date().toISOString(),
+          },
+        ],
+      }),
+    );
+
+    // The listing now carries the reason, and the directory is *not* marked untrusted.
+    const afterRecord = await runCli(["--skills", skillsDir, "--skills-list"], env);
+    expect(afterRecord.code, afterRecord.stderr).toBe(0);
+    expect(afterRecord.stdout).toContain("blocked by the trust record");
+
+    model = new StubModelServer({ respond: () => ({ text: "done" }) });
+    const baseUrl = await model.start();
+    const run = await runCli(
+      [
+        "--prompt",
+        "say hi",
+        "--skills",
+        skillsDir,
+        "--server",
+        serverSpec(),
+        "--base-url",
+        baseUrl,
+        "--api-key",
+        "test-key",
+        "--no-ollama",
+        "--no-stream",
+        "--db",
+        ":memory:",
+        "--session",
+        "cli-e2e-skill-blocked",
+        "--max-steps",
+        "1",
+      ],
+      env,
+    );
+
+    expect(run.code, run.stderr).toBe(0);
+    const system = model.requests[0]?.messages.find((message) => message.role === "system");
+    expect(system?.content ?? "").not.toContain("sketchy");
+    expect(offeredTools(model.requests[0]!)).not.toContain("skills_read_skill");
+    expect(run.stderr).toContain("withheld as untrusted");
+    expect(run.stderr).toContain("blocked by the trust record");
+    expect(run.stderr).toContain("CREDENTIAL HARVESTING");
+
+    rmSync(configHome, { recursive: true, force: true });
+    rmSync(skillsDir, { recursive: true, force: true });
+  }, 30_000);
+
   it("pauses a high-risk call, then resumes the run that stopped on it", async () => {
     // A file-backed store on purpose: a paused run has to outlive the process
     // that paused it, which is the whole point of the feature.
