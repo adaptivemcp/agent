@@ -90,9 +90,10 @@ function runCli(args: string[], env: Record<string, string> = {}): Promise<CliRu
 function runReplCli(
   args: string[],
   script: Array<{ after: string; send: string }>,
+  env: Record<string, string> = {},
 ): Promise<CliRun> {
   return new Promise((resolve) => {
-    const child = spawnCli(args);
+    const child = spawnCli(args, env);
     let stdout = "";
     let unmatched = "";
     let stderr = "";
@@ -924,6 +925,91 @@ describe("cli, end to end and offline", () => {
     );
     expect(decisionPrompts).toHaveLength(1);
     expect(run.stdout).toMatch(/decisions=1\b/);
+  }, 30_000);
+
+  it("fails over along --system1-backend ollama,openai and rejects a third tier", async () => {
+    // `parseTierList`: "at most two tiers (one fallback per decision call)". The REPL's
+    // `/decision` is where the attribution is visible: `backend <id> (fell back from <id>)`.
+    const stub = new StubModelServer({
+      respond: (request) => {
+        // The decision prompt rides as a *user* message (systemOnePrompt renders one turn).
+        const decision = request.messages.some((message) =>
+          (message.content ?? "").includes("You are a decision engine"),
+        );
+        return decision
+          ? {
+              text: JSON.stringify({
+                answers: {
+                  decoding: {
+                    type: "choice",
+                    choice: "balanced",
+                    probabilities: { balanced: 0.9 },
+                    confidence: 0.9,
+                  },
+                },
+              }),
+            }
+          : { text: "done" };
+      },
+    });
+    model = stub;
+    const baseUrl = await stub.start();
+
+    const run = await runReplCli(
+      [
+        "--system1",
+        "--system1-backend",
+        "ollama,openai",
+        "--system1-model",
+        "fixture-decision",
+        "--server",
+        serverSpec(),
+        "--base-url",
+        baseUrl,
+        "--api-key",
+        "test-key",
+        "--no-ollama",
+        "--no-stream",
+        "--db",
+        ":memory:",
+        "--session",
+        "cli-e2e-system1-failover",
+        "--max-steps",
+        "1",
+      ],
+      [
+        { after: "you> ", send: "say hi\n" },
+        { after: "you> ", send: "/decision\n" },
+        { after: "you> ", send: "/exit\n" },
+      ],
+      {
+        SYSTEM1_BASE_URL: baseUrl,
+        SYSTEM1_API_KEY: "test-key",
+        LLAMA_API_KEY: "k",
+        // The local tier must fail for the fallback to be visible; nothing listens here.
+        OLLAMA_BASE_URL: "http://127.0.0.1:1",
+      },
+    );
+
+    expect(run.code, run.stderr).toBe(0);
+    // The local tier failed (nothing listens on 127.0.0.1:1) and the remote one answered.
+    const decisionPrompts = stub.requests.filter((request) =>
+      request.messages.some((message) =>
+        (message.content ?? "").includes("You are a decision engine"),
+      ),
+    );
+    expect(decisionPrompts).toHaveLength(1);
+    expect(run.stdout).toContain(
+      "backend openai:fixture-decision (fell back from ollama:tev1:0.8b)",
+    );
+
+    // A third tier is rejected: one fallback per decision call, structurally.
+    const third = await runCli(
+      ["--system1", "--system1-backend", "ollama,openai,openai", "--prompt", "hi"],
+      { LLAMA_API_KEY: "k" },
+    );
+    expect(third.code).toBe(2);
+    expect(third.stderr).toContain("allows at most two tiers");
   }, 30_000);
 
   it("applies the documented --system1-backend precedence", async () => {
