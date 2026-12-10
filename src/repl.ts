@@ -106,10 +106,19 @@ export async function runRepl(options: ReplOptions): Promise<void> {
   });
   rl.on("SIGINT", () => rl.close());
 
+  // Ctrl-D (and a closed pipe) emits `close`, but `readline/promises` leaves a pending
+  // `question()` unsettled forever — the REPL hung instead of quitting. The abort signal
+  // rejects the pending prompt, which is what the loop's `catch` is there for.
+  const closed = new AbortController();
+  const ask = (query: string): Promise<string> => rl.question(query, { signal: closed.signal });
+
   // Elicitation forms are answered on the same reader as approvals: two readline
   // interfaces on one stdin would fight over the terminal.
-  options.setElicitationAsk?.((question) => rl.question(question));
-  rl.on("close", () => options.setElicitationAsk?.(undefined));
+  options.setElicitationAsk?.((question) => ask(question));
+  rl.on("close", () => {
+    closed.abort();
+    options.setElicitationAsk?.(undefined);
+  });
 
   output.write(
     `${color.bold("adaptivemcp-agent")} ${color.dim("— interactive")}\n` +
@@ -127,7 +136,7 @@ export async function runRepl(options: ReplOptions): Promise<void> {
     options.executor.setRequestApproval(async (toolName) => {
       ensureNewline();
       const reason = options.executor.approvalReason?.(toolName);
-      const answer = await rl.question(
+      const answer = await ask(
         `${color.bold(`approve ${toolName}?`)}${reason ? color.dim(` — ${reason}`) : ""} ${color.dim("(y/N)")} `,
       );
       return /^y(es)?$/i.test(answer.trim());
@@ -138,7 +147,7 @@ export async function runRepl(options: ReplOptions): Promise<void> {
     for (;;) {
       let answer: string;
       try {
-        answer = await rl.question(color.cyan("you> "));
+        answer = await ask(color.cyan("you> "));
       } catch {
         break; // Ctrl+C / EOF closed the interface
       }

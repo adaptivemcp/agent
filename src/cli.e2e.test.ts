@@ -117,6 +117,34 @@ function runReplCli(
   });
 }
 
+/** Run the REPL and close stdin at the prompt, the way Ctrl-D does. */
+function runReplEof(args: string[]): Promise<CliRun> {
+  return new Promise((resolve) => {
+    const child = spawnCli(args);
+    let stdout = "";
+    let stderr = "";
+    let ended = false;
+    // A regression here is a hang — `readline/promises` leaves the pending prompt
+    // unsettled on EOF — so this refuses to wait for the suite timeout: kill and report 124.
+    const guard = setTimeout(() => {
+      stdout += "\n[timeout] the REPL did not quit after EOF";
+      child.kill("SIGKILL");
+    }, 10_000);
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString();
+      if (!ended && stdout.includes("you> ")) {
+        ended = true;
+        child.stdin.end();
+      }
+    });
+    child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+    child.on("close", (code) => {
+      clearTimeout(guard);
+      resolve({ code, stdout, stderr });
+    });
+  });
+}
+
 /** The JSON `--server` form, so a test can set per-server env (the fixture's delay). */
 function serverSpec(env: Record<string, string> = {}): string {
   return JSON.stringify({
@@ -593,6 +621,46 @@ describe("cli, end to end and offline", () => {
     expect(restored.at(-1)).toBe("again");
 
     rmSync(dir, { recursive: true, force: true });
+  }, 30_000);
+
+  it("quits on /exit, /quit and Ctrl-D, all cleanly", async () => {
+    // Help lists "`/exit  quit`"; the three ways out must agree, because a script piping
+    // prompts into the REPL treats Ctrl-D (EOF) as the normal end of input, not an error.
+    model = new StubModelServer({ respond: () => ({ text: "done" }) });
+    const baseUrl = await model.start();
+    const common = [
+      "--server",
+      serverSpec(),
+      "--base-url",
+      baseUrl,
+      "--api-key",
+      "test-key",
+      "--no-ollama",
+      "--no-stream",
+      "--db",
+      ":memory:",
+      "--session",
+      "cli-e2e-repl-exit",
+    ];
+
+    const exits = {
+      "/exit": await runReplCli(common, [{ after: "you> ", send: "/exit\n" }]),
+      "/quit": await runReplCli(common, [{ after: "you> ", send: "/quit\n" }]),
+      "Ctrl-D": await runReplEof(common),
+    };
+
+    for (const [label, run] of Object.entries(exits)) {
+      expect(run.code, label).toBe(0);
+      expect(run.stderr, label).toBe("");
+      expect(run.stdout, label).toContain("adaptivemcp-agent");
+      // The prompt is the last thing printed: the interface closed rather than erroring.
+      expect(run.stdout.trimEnd(), label).toMatch(/you>$/);
+      // `/quit` is an alias, not an unknown command that happens to fall through to EOF.
+      expect(run.stdout, label).not.toContain("unknown command");
+    }
+
+    // Quitting is not a turn.
+    expect(model.requests).toHaveLength(0);
   }, 30_000);
 
   it("wires the child runner for a mode that implies delegation", async () => {
