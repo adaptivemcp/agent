@@ -364,6 +364,65 @@ describe("cli, end to end and offline", () => {
     );
   }, 30_000);
 
+  it("layers --config under the flags, and rejects what a config may not set", async () => {
+    // Help: "`-c, --config <file>  Config file (YAML or JSON); flags override it`". The
+    // layering is `defaults < config < flags` (`resolveArgs`), and the config's key set is a
+    // deliberate allowlist: per-run choices such as `prompt` are not configurable.
+    const dir = mkdtempSync(join(tmpdir(), "agent-e2e-config-"));
+    const configPath = join(dir, "agent.json");
+    model = new StubModelServer({
+      toolName: "fixture_fixture_echo",
+      toolInput: { text: "hi" },
+      finalText: "done",
+    });
+    const baseUrl = await model.start();
+    const writeConfig = (extra: Record<string, unknown> = {}) =>
+      writeFileSync(
+        configPath,
+        JSON.stringify({
+          servers: serverSpec(),
+          baseUrl,
+          apiKey: "test-key",
+          noOllama: true,
+          noStream: true,
+          db: ":memory:",
+          session: "cli-e2e-config",
+          maxSteps: 1,
+          ...extra,
+        }),
+      );
+    const run = (extra: string[] = []) =>
+      runCli(["--config", configPath, "--prompt", "keep going", ...extra]);
+
+    // The file alone applies: `maxSteps: 1` ends the turn after the tool call.
+    writeConfig();
+    const fromConfig = await run();
+    expect(fromConfig.code, fromConfig.stderr).toBe(0);
+    expect(fromConfig.stdout).toMatch(/\[agent\] stop=max_steps steps=1\b/);
+    expect(model.requests).toHaveLength(1);
+
+    // A flag wins over the file: three steps are allowed, so the turn completes in two.
+    model.requests.length = 0;
+    const flagWins = await run(["--max-steps", "3"]);
+    expect(flagWins.code, flagWins.stderr).toBe(0);
+    expect(flagWins.stdout).toMatch(/\[agent\] stop=completed steps=2\b/);
+    expect(model.requests).toHaveLength(2);
+
+    // `prompt` is a per-run choice, not configuration: naming it is an error, not a no-op.
+    writeConfig({ prompt: "from the file" });
+    const notConfigurable = await run();
+    expect(notConfigurable.code).toBe(2);
+    expect(notConfigurable.stderr).toContain('unknown key "prompt"');
+
+    // A typo in the file is rejected the way an unknown flag is.
+    writeConfig({ modle: "typo" });
+    const typo = await run();
+    expect(typo.code).toBe(2);
+    expect(typo.stderr).toContain('unknown key "modle"');
+
+    rmSync(dir, { recursive: true, force: true });
+  }, 60_000);
+
   it("keeps a task list the model wrote down in the store the run was given", async () => {
     const dir = mkdtempSync(join(tmpdir(), "agent-e2e-tasks-"));
     const db = join(dir, "agent.db");
