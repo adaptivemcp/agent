@@ -1061,6 +1061,106 @@ describe("cli, end to end and offline", () => {
     expect(third.stderr).toContain("allows at most two tiers");
   }, 30_000);
 
+  it("keeps the catalog default until --router-min-invocations is reached, then routes", async () => {
+    // Help: "`--router-min-invocations <n>  Invocations before the router trusts stats
+    // (default: 10)`". Below the count the router recommends nothing and the catalog
+    // default answers; at the count (`>=`) the learned recommendation applies.
+    const dir = mkdtempSync(join(tmpdir(), "agent-e2e-router-min-"));
+    const db = join(dir, "router.db");
+    model = new StubModelServer({
+      toolName: "fixture_fixture_echo",
+      toolInput: { text: "hi" },
+      finalText: "done",
+    });
+    const baseUrl = await model.start();
+    const modelsFile = join(dir, "models.json");
+    writeFileSync(
+      modelsFile,
+      JSON.stringify({
+        default: "local",
+        models: [
+          // The default: deliberately the most expensive, so only a learned route can
+          // switch away from it.
+          {
+            id: "local",
+            baseURL: baseUrl,
+            model: "fixture-base",
+            costWeight: 9,
+            latencyWeight: 9,
+            default: true,
+          },
+          // The cheapest, so the router's fast-tool heuristic names it once the tool's
+          // record has enough invocations.
+          {
+            id: "tuned",
+            provider: "openai-compatible",
+            baseURL: baseUrl,
+            model: "fixture-tuned",
+            apiKeyEnv: "AI_API_KEY",
+            costWeight: 0,
+            latencyWeight: 1,
+          },
+        ],
+      }),
+    );
+
+    const run = (threshold: number) =>
+      runCli([
+        "--prompt",
+        "echo hi",
+        "--server",
+        serverSpec(),
+        "--models",
+        modelsFile,
+        "--api-key",
+        "test-key",
+        "--no-ollama",
+        "--no-stream",
+        "--db",
+        db,
+        "--session",
+        "cli-e2e-router-min",
+        "--max-steps",
+        "2",
+        "--router-min-invocations",
+        String(threshold),
+      ]);
+
+    // Three invocations of the echo tool, with the router held well back.
+    for (let i = 0; i < 3; i += 1) {
+      const seed = await run(10);
+      expect(seed.code, seed.stderr).toBe(0);
+    }
+    expect(model.requests.map((request) => request.model)).toEqual([
+      "fixture-base",
+      "fixture-base",
+      "fixture-base",
+      "fixture-base",
+      "fixture-base",
+      "fixture-base",
+    ]);
+
+    // 3 invocations, and 3 < 5 even after this run's own first call (4), so the whole
+    // run stays on the catalog default.
+    const belowFrom = model.requests.length;
+    const below = await run(5);
+    expect(below.code, below.stderr).toBe(0);
+    const unrouted = model.requests.slice(belowFrom);
+    expect(unrouted.length).toBeGreaterThan(0);
+    expect(unrouted.every((request) => request.model === "fixture-base")).toBe(true);
+
+    // That run recorded a 4th invocation, so 4 >= 4 routes to the learned model from the
+    // first step — the boundary is `>=`, not "more than".
+    const routedFrom = model.requests.length;
+    const atThreshold = await run(4);
+    expect(atThreshold.code, atThreshold.stderr).toBe(0);
+    const routed = model.requests.slice(routedFrom);
+    expect(routed.length).toBeGreaterThan(0);
+    expect(routed.every((request) => request.model === "fixture-tuned")).toBe(true);
+
+    rmSync(dir, { recursive: true, force: true });
+  }, 60_000);
+
   it("applies the documented --system1-backend precedence", async () => {
     // `src/cli-args.ts`: "--system1-backend > $SYSTEM1_BACKEND > ollama". The env value is
     // validated even when the flag wins, "a garbage $SYSTEM1_BACKEND is a config bug worth
