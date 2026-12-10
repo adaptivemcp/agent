@@ -781,6 +781,40 @@ describe("cli, end to end and offline", () => {
     rmSync(dir, { recursive: true, force: true });
   }, 30_000);
 
+  it("stops a turn at --max-steps and names the guard in the summary", async () => {
+    // Help: "`--max-steps <n>  Max agent steps per turn (default: 8)`". A model that always
+    // asks for a tool would otherwise run to the default; the footer is where a host learns
+    // the turn was cut rather than finished, so both the code and the step count are pinned.
+    model = new StubModelServer({
+      respond: () => ({ toolName: "fixture_fixture_echo", toolInput: { text: "again" } }),
+    });
+    const baseUrl = await model.start();
+
+    const run = await runCli([
+      "--prompt",
+      "keep going",
+      "--server",
+      serverSpec(),
+      "--base-url",
+      baseUrl,
+      "--api-key",
+      "test-key",
+      "--no-ollama",
+      "--no-stream",
+      "--db",
+      ":memory:",
+      "--session",
+      "cli-e2e-max-steps",
+      "--max-steps",
+      "2",
+    ]);
+
+    expect(run.code, run.stderr).toBe(0);
+    expect(run.stdout).toMatch(/\[agent\] stop=max_steps steps=2\b/);
+    // One model request per step, then the guard ends the turn.
+    expect(model.requests).toHaveLength(2);
+  }, 30_000);
+
   it("records execution nodes under --workflow for cross-session learning", async () => {
     // README: "`--workflow <id>` enables cross-session graph/pattern learning". The id is
     // only useful if the nodes carry it, so this asserts the store, not a printed line.
