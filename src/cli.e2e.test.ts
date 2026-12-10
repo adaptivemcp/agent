@@ -793,12 +793,60 @@ describe("cli, end to end and offline", () => {
     ]);
 
     expect(run.code).toBe(0);
-    // Sections are in the prompt; the skill and the tool are discoverable, not loaded.
-    expect(run.stdout).toContain("loaded\tsection\tbase");
-    expect(run.stdout).toContain("discovered\tskill\tdeploy");
-    expect(run.stdout).toContain("discovered\tresource\tnotes");
-    expect(run.stdout).toContain("discovered\ttool\tfixture_fixture_echo");
-    expect(run.stdout).toMatch(/\[context\] \d+ item\(s\); \d+ loaded/);
+
+    // The catalog is a rendered table: state, kind, name, source, cost, loads. Parsing it
+    // row by row (rather than `toContain` on substrings) is what pins the columns — a cell
+    // dropped from the renderer would otherwise still contain every earlier substring.
+    const lines = run.stdout.split("\n").filter((line) => line.length > 0);
+    const rows = lines.filter(
+      (line) => line.startsWith("loaded\t") || line.startsWith("discovered\t"),
+    );
+    const summary = lines.filter((line) => line.startsWith("[context]"));
+    expect(summary, run.stdout).toHaveLength(2);
+
+    expect(lines[0]).toBe("state\tkind\tname\tsource\tcost\tloads");
+    for (const row of rows) {
+      const cells = row.split("\t");
+      expect(cells, row).toHaveLength(6);
+      expect(cells[4], row).toMatch(/^\d+tok\(est\)$/);
+      expect(cells[5], row).toMatch(/^\d+$/);
+    }
+
+    // Sections are in the prompt; the skill, the resource and the tools are discoverable.
+    const sections = rows
+      .filter((row) => row.startsWith("loaded\tsection\t"))
+      .map((row) => row.split("\t").slice(0, 4));
+    expect(sections).toEqual([
+      ["loaded", "section", "base", "built-in"],
+      ["loaded", "section", "skills", "1 skill(s)"],
+      ["loaded", "section", "resources", "1 resource(s)"],
+    ]);
+
+    const discovered = rows
+      .filter((row) => row.startsWith("discovered\t"))
+      .map((row) => row.split("\t").slice(0, 4));
+    expect(discovered.map(([, kind, name]) => `${kind}:${name}`).sort()).toEqual([
+      "resource:notes",
+      "skill:deploy",
+      "tool:fixture_fixture_deploy",
+      "tool:fixture_fixture_echo",
+      "tool:resources_read_resource",
+      "tool:skills_read_skill",
+    ]);
+    // Sources are what make the catalog actionable: the fixture's, the built-ins', and the
+    // skill's own directory (a temp path, so only its shape is stable).
+    for (const [state, kind, name, source] of discovered) {
+      expect(state).toBe("discovered");
+      if (kind === "skill") expect(source).toMatch(/^project \(.+\/deploy\)$/);
+      else expect(source).toMatch(/^(fixture|resources|skills)$/);
+      expect(name).not.toBe("");
+    }
+
+    // The summary counts what is loaded and what it costs — an estimate, and labelled so.
+    expect(summary[0]).toMatch(/^\[context\] 9 item\(s\); 3 loaded, ~\d+tok\(est\) in the prompt$/);
+    expect(summary[1]).toMatch(
+      /^\[context\] context=\d+tok\(est\) context_kinds=base:\d+,skills:\d+,resources:\d+$/,
+    );
 
     rmSync(skillsDir, { recursive: true, force: true });
   }, 30_000);
