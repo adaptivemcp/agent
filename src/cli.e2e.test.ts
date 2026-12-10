@@ -1103,6 +1103,53 @@ describe("cli, end to end and offline", () => {
     expect(badEnv.stderr).toContain('$SYSTEM1_BACKEND expects ollama|openai, got "bogus"');
   }, 30_000);
 
+  it("writes the derived tools-metadata view with --yaml, and only then", async () => {
+    // Help: "`--yaml <path>  Write the derived tools-metadata view here`". The view is a
+    // projection of the store written by the runtime, so a run is what produces it.
+    const dir = mkdtempSync(join(tmpdir(), "agent-e2e-yaml-"));
+    const yamlPath = join(dir, "tools-metadata.yaml");
+    model = new StubModelServer({
+      toolName: "fixture_fixture_echo",
+      toolInput: { text: "hi" },
+      finalText: "echoed hi",
+    });
+    const baseUrl = await model.start();
+    const run = (path?: string) =>
+      runCli([
+        "--prompt",
+        "echo hi",
+        "--server",
+        serverSpec(),
+        "--base-url",
+        baseUrl,
+        "--api-key",
+        "test-key",
+        "--no-ollama",
+        "--no-stream",
+        "--db",
+        ":memory:",
+        "--session",
+        "cli-e2e-yaml",
+        "--max-steps",
+        "2",
+        ...(path ? ["--yaml", path] : []),
+      ]);
+
+    expect((await run(yamlPath)).code).toBe(0);
+    expect(existsSync(yamlPath)).toBe(true);
+    const text = readFileSync(yamlPath, "utf8");
+    expect(text).toContain("fixture_fixture_echo");
+    // A YAML document (the projection), not a log.
+    expect(text).toMatch(/^tools:/m);
+
+    // The flag is the only thing that writes: no path, no file.
+    const other = join(dir, "not-written.yaml");
+    expect((await run()).code).toBe(0);
+    expect(existsSync(other)).toBe(false);
+
+    rmSync(dir, { recursive: true, force: true });
+  }, 30_000);
+
   it("injects learned tool context, and --no-context leaves it out", async () => {
     // Help: "`--no-context  Don't inject learned tool context into the prompt`". The learned
     // block is derived from recorded usage, so this needs a turn that used a tool and a
