@@ -850,6 +850,82 @@ describe("cli, end to end and offline", () => {
     rmSync(dir, { recursive: true, force: true });
   }, 30_000);
 
+  it("wires --system1-backend openai to a decision tier, and fails without a model", async () => {
+    // Help documents the tier selector; the missing-model refusal is a config error a script
+    // can act on, and the tier must actually be consulted — a selector that resolves to
+    // nothing would look like a model that simply made no decision.
+    const missing = await runCli(
+      ["--system1", "--system1-backend", "openai", "--prompt", "hi", "--no-ollama"],
+      // A catalog must exist before the tier selection is resolved; the local key is enough.
+      { LLAMA_API_KEY: "k" },
+    );
+    expect(missing.code).toBe(3);
+    expect(missing.stderr).toContain(
+      "--system1-backend openai needs a decision model: pass --system1-model <id> or set $SYSTEM1_MODEL",
+    );
+
+    const stub = new StubModelServer({
+      respond: (request) => {
+        const system = request.messages.find((message) => message.role === "system");
+        const content = system?.content ?? "";
+        if (content.includes("You are a decision engine")) {
+          return {
+            text: JSON.stringify({
+              answers: {
+                decoding: {
+                  type: "choice",
+                  choice: "balanced",
+                  probabilities: { balanced: 0.9 },
+                  confidence: 0.9,
+                },
+              },
+            }),
+          };
+        }
+        return { text: "done" };
+      },
+    });
+    model = stub;
+    const baseUrl = await stub.start();
+
+    const run = await runCli(
+      [
+        "--system1",
+        "--system1-backend",
+        "openai",
+        "--system1-model",
+        "fixture-decision",
+        "--prompt",
+        "say hi",
+        "--server",
+        serverSpec(),
+        "--base-url",
+        baseUrl,
+        "--api-key",
+        "test-key",
+        "--no-ollama",
+        "--no-stream",
+        "--db",
+        ":memory:",
+        "--session",
+        "cli-e2e-system1",
+        "--max-steps",
+        "1",
+      ],
+      { SYSTEM1_BASE_URL: baseUrl, SYSTEM1_API_KEY: "test-key" },
+    );
+
+    expect(run.code, run.stderr).toBe(0);
+    // The decision prompt reached the one tier the flag selected, and the run says what it cost.
+    const decisionPrompts = stub.requests.filter((request) =>
+      request.messages.some((message) =>
+        (message.content ?? "").includes("You are a decision engine"),
+      ),
+    );
+    expect(decisionPrompts).toHaveLength(1);
+    expect(run.stdout).toMatch(/decisions=1\b/);
+  }, 30_000);
+
   it("injects learned tool context, and --no-context leaves it out", async () => {
     // Help: "`--no-context  Don't inject learned tool context into the prompt`". The learned
     // block is derived from recorded usage, so this needs a turn that used a tool and a
