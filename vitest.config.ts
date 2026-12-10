@@ -5,7 +5,7 @@ import { defineConfig } from "vitest/config";
 // as the bare package `sqlite`. Alias it to a runtime shim that loads the
 // builtin via createRequire (resolved by Node, not Vite's bundler).
 //
-// CI runs Node 26 (the documented recommendation): `node:sqlite` is available
+// The gates run Node 26 (the documented recommendation): `node:sqlite` is available
 // without a flag there, so the shim always resolves.
 export default defineConfig({
   resolve: {
@@ -38,7 +38,7 @@ export default defineConfig({
       ],
       // Ratcheted just below the current aggregate (2026-10-15): a regression
       // gate, not an aspiration. Leaves headroom for Node/V8 environment
-      // variance (local ~86.5%, CI typically ~1pt lower). Raise as coverage
+      // variance (local ~86.5%, a cold checkout typically ~1pt lower). Raise as coverage
       // improves.
       thresholds: { statements: 87, branches: 81, functions: 86, lines: 87 },
     },

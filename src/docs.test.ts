@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
  *
  * Paths into the read-only reference clones (`opencode/…`, `agno/…`, …) are
  * deliberately **not** checked: they are not part of this repo and are absent in
- * CI, so checking them would fail on a clean checkout rather than catch drift.
+ * this repo, so checking them would fail on a clean checkout rather than catch drift.
  */
 const REPO = fileURLToPath(new URL("..", import.meta.url));
 
@@ -82,15 +82,16 @@ describe("documentation guards", () => {
   });
 
   /**
-   * A doc that says "we do not run X" while CI runs X is worse than no doc: it reads as
+   * A doc that says "we do not run X" while the gate runs X is worse than no doc: it reads as
    * a deliberate, verified limitation. These three checks bind the prose to the code it
    * describes, which is the drift the path/link guards cannot see.
    */
-  it("the conformance claim in docs/sdk-tiers.md matches the CI workflow", () => {
-    const ci = readFileSync(join(REPO, ".github/workflows/ci.yml"), "utf8");
+  it("the conformance claim in docs/sdk-tiers.md matches the local gate", () => {
+    // There is no hosted CI: `scripts/conformance-client.sh` is the gate, invoked by
+    // `pnpm ci --conformance`.
+    const gate = readFileSync(join(REPO, "scripts/conformance-client.sh"), "utf8");
     const tiers = readFileSync(join(REPO, "docs/sdk-tiers.md"), "utf8");
-    const runsHarness =
-      /^\s{2}conformance-client:/m.test(ci) && /@modelcontextprotocol\/conformance@/.test(ci);
+    const runsHarness = /@modelcontextprotocol\/conformance@/.test(gate);
     if (!runsHarness) return;
 
     // The job must actually have an adapter to drive, and the doc must point at both.
@@ -100,17 +101,13 @@ describe("documentation guards", () => {
     // AGENTS.md summarised the gaps too; the conformance item is no longer one of them.
     expect(readFileSync(join(REPO, "AGENTS.md"), "utf8")).not.toContain("no conformance run");
 
-    // The gate and the prose must agree: a job that fails the build cannot be described
-    // as advisory, and an advisory job must not be sold as a gate.
-    const job = ci.slice(ci.indexOf("conformance-client:"));
-    const isAdvisory = /continue-on-error:\s*true/.test(job.slice(0, 600));
+    // The gate and the prose must agree. The script has no advisory mode — it either
+    // passes or the run fails — so the prose cannot sell it as optional, and a doc that
+    // still describes a `continue-on-error` phase is describing a mechanism that is gone.
+    expect(tiers).toContain("blocking");
     const prose = readFileSync(join(REPO, "docs/conformance-client.md"), "utf8");
-    if (isAdvisory) {
-      expect(prose).toContain("advisory");
-    } else {
-      expect(prose).toContain("**blocking**");
-      expect(prose).not.toContain("continue-on-error: true");
-    }
+    expect(prose).toContain("**blocking**");
+    expect(prose).not.toContain("continue-on-error: true");
   });
 
   it("the security and roadmap claims match the files that exist", () => {
@@ -133,21 +130,25 @@ describe("documentation guards", () => {
     expect(readFileSync(security, "utf8")).toContain("Report a vulnerability");
   });
 
-  it("the auth scenario is documented as passing, and CI runs it with --auth", () => {
+  it("the auth scenario is documented as passing, and the gate runs it with --auth", () => {
     // The OAuth flow is easy to regress silently: without `--auth` the scenario still
     // runs but the client never reads its 401 challenge, so it would fail loudly — but the
     // docs would keep claiming a flow that is no longer exercised.
-    const ci = readFileSync(join(REPO, ".github/workflows/ci.yml"), "utf8");
+    const ci = readFileSync(join(REPO, "scripts/conformance-client.sh"), "utf8");
     const docs = readFileSync(join(REPO, "docs/conformance-client.md"), "utf8");
     if (!docs.includes("auth/metadata-default")) return;
 
-    expect(ci).toContain("--scenario auth/metadata-default");
-    expect(ci).toContain("conformance-client.mjs --auth");
-    // The docs table says all four metadata shapes pass, so CI must run all four.
+    // The script drives the adapter with `--auth` for these scenarios; without it the
+    // client never reads the 401 challenge and the graded path is not exercised.
+    expect(ci).toContain("run auth/metadata-default --auth");
+    expect(ci).toContain("--auth");
+    // The docs table says all four metadata shapes pass, so the gate must run all four.
     for (const variant of ["var1", "var2", "var3"]) {
-      expect(ci, `CI must run auth/metadata-${variant}`).toContain(`auth/metadata-${variant}`);
+      expect(ci, `the gate must run auth/metadata-${variant}`).toContain(
+        `auth/metadata-${variant}`,
+      );
     }
-    // Every auth scenario the docs claim must actually be in the workflow.
+    // Every auth scenario the docs claim must actually be in the gate.
     for (const scenario of [
       "auth/resource-mismatch",
       "auth/token-endpoint-auth-basic",
@@ -155,10 +156,10 @@ describe("documentation guards", () => {
       "auth/token-endpoint-auth-none",
       "auth/scope-step-up",
     ]) {
-      expect(ci, `CI must run ${scenario}`).toContain(scenario);
+      expect(ci, `the gate must run ${scenario}`).toContain(scenario);
     }
     // Every client scenario now passes, so there is no baseline file at all; if one is
-    // reintroduced it must be referenced by the workflow and explained.
+    // reintroduced it must be referenced by the gate and explained.
     const baseline = join(REPO, "conformance-client-baseline.yml");
     if (!ci.includes("conformance-client-baseline.yml")) {
       expect(existsSync(baseline)).toBe(false);
@@ -173,7 +174,7 @@ describe("documentation guards", () => {
       "auth/cross-app-access-complete-flow",
     ]) {
       expect(entries, `baseline must not list ${scenario}`).not.toContain(scenario);
-      expect(ci, `CI must run ${scenario}`).toContain(scenario);
+      expect(ci, `the gate must run ${scenario}`).toContain(scenario);
     }
     expect(docs).toContain("baselined");
   });

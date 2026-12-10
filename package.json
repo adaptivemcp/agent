@@ -41,7 +41,8 @@
     "test:skills-scan": "SKILLS_SCAN_LIVE=1 vitest run src/skill-scan.live.test.ts",
     "skills:scan": "tsx scripts/scan-skills.ts",
     "dev": "tsx src/cli.ts",
-    "demo": "tsx examples/vertical-slice.ts"
+    "demo": "tsx examples/vertical-slice.ts",
+    "ci": "bash scripts/ci.sh"
   },
   "dependencies": {
     "@adaptivemcp/approval": "^0.2.7",

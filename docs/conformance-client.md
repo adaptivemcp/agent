@@ -25,12 +25,12 @@ The adapter runs `--list-tools` for the handshake scenario and a one-tool prompt
 `--call`, so no inference and no GPU are involved: the scenarios are about the MCP
 connection, not about what a model does with the answer.
 
-## In CI
+## The gate
 
-The `conformance-client` job in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)
-runs every scenario below on each push and pull request, writing
-`conformance-results/<scenario>/` and uploading the lot as an artifact (`checks.json`,
-`stdout.txt`, `stderr.txt`).
+There is no hosted CI. `scripts/conformance-client.sh` runs every scenario below, and
+`pnpm ci --conformance` is how it is invoked; results land in
+`conformance-results/<scenario>/` (`checks.json`, `stdout.txt`, `stderr.txt`) on this
+machine.
 
 It is **blocking**. The advisory phase did its job: both failures it surfaced were ours,
 not flaky infrastructure — a stale harness pin (0.1.11 connected a shared `Server` per
@@ -41,7 +41,7 @@ network, so a registry outage is diagnosable from the job log rather than mistak
 protocol failure.
 
 ```bash
-# the exact CI commands
+# the exact commands
 npx -y @modelcontextprotocol/conformance@0.1.16 client \
   --command "node scripts/conformance-client.mjs" --scenario initialize \
   --output-dir conformance-results/initialize
@@ -115,7 +115,7 @@ Those last five are security properties rather than plumbing, and each one found
 | `auth/scope-step-up`             | the 401's `scope` was ignored, and a `403 insufficient_scope` was treated as a refusal                      | the initial grant requests the challenge's scope; a 403 naming more scopes re-runs the grant and retries once                                                |
 
 `auth/scope-step-up` is the one that needs a **tool call** rather than a listing: `tools/list`
-only requires `mcp:basic`, while `tools/call` requires `mcp:write` too. CI runs it with
+only requires `mcp:basic`, while `tools/call` requires `mcp:write` too. The gate runs it with
 `--auth --call` and a scripted model asking for the harness's tool.
 
 The variants are the point rather than a bonus: each publishes the metadata somewhere
@@ -172,7 +172,7 @@ the test reads that URL from the log, fetches it the way a browser would, and as
 flow completes through the callback. A human is still the intended actor, but the code path
 is no longer untested.
 
-CI runs this scenario with `--auth` and without any expected-failures baseline. The
+The gate runs this scenario with `--auth` and without any expected-failures baseline. The
 baseline from the measurement above was deleted in the same change, because a stale entry
 fails the harness — which is how the removal was caught rather than forgotten.
 
@@ -304,7 +304,8 @@ so `jwt_bearer` is exercised against an offline fixture instead:
 `src/oauth-jwt-bearer.e2e.test.ts` starts an identity provider that performs the RFC 8693
 exchange and mints an **ES256 ID-JAG**, and an authorization server that verifies that
 signature and audience before issuing a token. Nothing is mocked in the middle — real HTTP,
-real JWT signing, real signature verification — and it runs in CI (no harness, no network).
+real JWT signing, real signature verification — and it runs in the gate (no harness, no
+network).
 
 It asserts every exchange parameter (`grant_type`, `subject_token`, `requested_token_type`,
 `audience`, `resource`), that the assertion grant presents the ID-JAG with

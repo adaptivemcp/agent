@@ -17,7 +17,7 @@
  * (passing it silently does nothing) — it checks for missing defences, not for
  * malice.
  *
- * Exits non-zero when anything is blocked, so it can gate a CI job.
+ * Exits non-zero when anything is blocked, so it can gate the local check run.
  */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";

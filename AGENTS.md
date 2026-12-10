@@ -105,27 +105,28 @@ is ever built or published; the tests run them through `tsx`.
 predates the current prettier's output for TS argument wrapping and for markdown
 (`*` bullets, `*emphasis*`), and **no prettier version in the declared range is
 clean** (#49). So run prettier on the files a change already touches, never as a
-blanket sweep: a blanket run buries the real change in cosmetic churn. CI does not
+blanket sweep: a blanket run buries the real change in cosmetic churn. The gates do not
 check formatting, so nothing will catch it for you.
 
 **Coverage gate.** `pnpm test:coverage` enforces ratcheted v8 thresholds
-(`vitest.config.ts`); CI runs it. Type-only modules and the CLI/REPL entry points
+(`vitest.config.ts`); `pnpm ci` runs it. Type-only modules and the CLI/REPL entry points
 are excluded — `src/cli.ts` runs `main()` at import time, so it is exercised by
 spawning it (`src/cli.e2e.test.ts`) and `src/repl.ts` has a unit test; what the
 gate measures is the library core and adapters, by import.
 
-**CI** (`.github/workflows/ci.yml`) enforces the same on push/PR. The
-`@adaptivemcp/*` dependencies come from npm (they are published, not `link:`ed),
-so CI installs from the registry and needs no sibling checkout. The `conformance-client` job runs the official client harness against
+**Local gates** (`pnpm ci`, i.e. `scripts/ci.sh`) enforce the same on this machine; there
+is no hosted CI. The `@adaptivemcp/*` dependencies come from npm (they are published, not
+`link:`ed), so the install comes from the registry and needs no sibling checkout.
+`pnpm ci --conformance` runs the official client harness against
 `scripts/conformance-client.mjs`, whose flags select the interaction a scenario grades:
 `--call` (a scripted model asks for a tool), `--auth` (OAuth discovery), `--client-credentials`
 and `--cross-app` (the two machine grants), `--elicitation` (SEP-1034 defaults). Every client
 scenario the harness ships passes; there is no expected-failures baseline.
 
-CI runs **Node
+The gates run **Node
 26** (the documented recommendation), where `node:sqlite` is available without a
-flag; the optional `integration-qc` job is gated on the `QC_E2E_ENABLED`
-variable (the QC repo is public, so no token is needed).
+flag. `pnpm ci --integration-qc` is opt-in because it needs QC's Python toolchain
+against a sibling `qc` checkout.
 
 ## Architecture (seams)
 

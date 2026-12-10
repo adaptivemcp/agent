@@ -37,9 +37,8 @@ end-to-end, including the OAuth flow (static-header and refreshed-token auth).
 A separate **real-server** integration test drives
 [QueryCleaner/QC](https://github.com/adaptivemcp/qc) over stdio (it needs QC's
 `uv` venv); run it with `pnpm test:integration` (it is skipped unless
-`QC_MCP_INTEGRATION=1`). CI runs it in the optional `integration-qc` job, which
-is enabled by setting the repository variable `QC_E2E_ENABLED=true` (the QC repo
-is public, so no token is needed).
+`QC_MCP_INTEGRATION=1`). `pnpm ci --integration-qc` runs it on this machine
+against a sibling `qc` checkout; it stays opt-in because it needs QC's `uv` venv.
 
 `pnpm demo` runs an in-memory toolset and a scripted model (no network, no API
 key), accumulates varied telemetry, then prints the derived `tools-metadata`
