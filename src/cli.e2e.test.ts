@@ -730,6 +730,68 @@ describe("cli, end to end and offline", () => {
     rmSync(dir, { recursive: true, force: true });
   }, 30_000);
 
+  it("records execution nodes under --workflow for cross-session learning", async () => {
+    // README: "`--workflow <id>` enables cross-session graph/pattern learning". The id is
+    // only useful if the nodes carry it, so this asserts the store, not a printed line.
+    const dir = mkdtempSync(join(tmpdir(), "agent-e2e-workflow-"));
+    model = new StubModelServer({
+      toolName: "fixture_fixture_echo",
+      toolInput: { text: "hi" },
+      finalText: "echoed hi",
+    });
+    const baseUrl = await model.start();
+    const run = (db: string, session: string, extra: string[] = []) =>
+      runCli([
+        "--prompt",
+        "echo hi",
+        "--server",
+        serverSpec(),
+        "--base-url",
+        baseUrl,
+        "--api-key",
+        "test-key",
+        "--no-ollama",
+        "--no-stream",
+        "--db",
+        db,
+        "--session",
+        session,
+        "--max-steps",
+        "2",
+        ...extra,
+      ]);
+
+    const db = join(dir, "agent.db");
+    const labelled = await run(db, "cli-e2e-workflow-a", ["--workflow", "wf-cli-e2e"]);
+    expect(labelled.code).toBe(0);
+
+    const store = new MemoryStore({ path: db });
+    try {
+      expect(store.getWorkflowIds()).toEqual(["wf-cli-e2e"]);
+      const nodes = store.getNodesByWorkflow("wf-cli-e2e");
+      expect(nodes.map((node) => node.toolName)).toContain("fixture_fixture_echo");
+      expect(nodes.every((node) => node.sessionId === "cli-e2e-workflow-a")).toBe(true);
+    } finally {
+      store.close();
+    }
+
+    // Opt-in: a run without the flag is still recorded, but nothing groups it across
+    // sessions — the id is the grouping key, not a label printed at the end.
+    const plainDb = join(dir, "plain.db");
+    const plain = await run(plainDb, "cli-e2e-workflow-b");
+    expect(plain.code).toBe(0);
+
+    const plainStore = new MemoryStore({ path: plainDb });
+    try {
+      expect(plainStore.getSessionIds()).toContain("cli-e2e-workflow-b");
+      expect(plainStore.getWorkflowIds()).toEqual([]);
+    } finally {
+      plainStore.close();
+    }
+
+    rmSync(dir, { recursive: true, force: true });
+  }, 30_000);
+
   it("wires the child runner for a mode that implies delegation", async () => {
     // `--mode route` implies `--task`, so the tool list has `delegate_task`. The
     // runner behind it has to be wired from the same decision, or the tool the
