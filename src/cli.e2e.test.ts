@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -251,7 +251,11 @@ describe("cli, end to end and offline", () => {
       .filter(([, serverName]) => serverName === "fixture")
       .map(([name]) => name)
       .sort();
-    expect(fixtureTools).toEqual(["fixture_fixture_deploy", "fixture_fixture_echo"]);
+    expect(fixtureTools).toEqual([
+      "fixture_fixture_deploy",
+      "fixture_fixture_echo",
+      "fixture_report_observation",
+    ]);
 
     // Listing discovers the tools; it does not run a turn.
     expect(model.requests).toHaveLength(0);
@@ -663,6 +667,69 @@ describe("cli, end to end and offline", () => {
     expect(model.requests).toHaveLength(0);
   }, 30_000);
 
+  it("reports each observation to a server's report tool only with --report", async () => {
+    // Help: "`--report  Report observations to servers exposing report_observation`". The
+    // fixture records the payload to a file, so the assertion is on what the host actually
+    // sent: tool, status, duration, timestamp and the session as `client_id`.
+    const dir = mkdtempSync(join(tmpdir(), "agent-e2e-report-"));
+    model = new StubModelServer({
+      toolName: "fixture_fixture_echo",
+      toolInput: { text: "hi" },
+      finalText: "echoed hi",
+    });
+    const baseUrl = await model.start();
+
+    const args = (reportFile: string, extra: string[] = []): string[] => [
+      "--prompt",
+      "echo hi",
+      "--server",
+      serverSpec({ FIXTURE_REPORT_FILE: reportFile }),
+      "--base-url",
+      baseUrl,
+      "--api-key",
+      "test-key",
+      "--no-ollama",
+      "--no-stream",
+      "--db",
+      ":memory:",
+      "--session",
+      "cli-e2e-report",
+      "--max-steps",
+      "2",
+      ...extra,
+    ];
+
+    const reportFile = join(dir, "reports.jsonl");
+    const reported = await runCli(args(reportFile, ["--report"]));
+
+    expect(reported.code).toBe(0);
+    const payloads = readFileSync(reportFile, "utf8")
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(payloads, reported.stdout).toHaveLength(1);
+
+    const [payload] = payloads;
+    expect(payload).toMatchObject({
+      tool: "fixture_fixture_echo",
+      status: "success",
+      client_id: "cli-e2e-report",
+    });
+    expect(typeof payload?.duration_ms).toBe("number");
+    expect(payload?.duration_ms as number).toBeGreaterThanOrEqual(0);
+    expect(String(payload?.timestamp)).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/);
+
+    // The same run without the flag reports nothing: the callback is opt-in.
+    const silentFile = join(dir, "unreported.jsonl");
+    const silent = await runCli(args(silentFile));
+
+    expect(silent.code).toBe(0);
+    expect(existsSync(silentFile)).toBe(false);
+
+    rmSync(dir, { recursive: true, force: true });
+  }, 30_000);
+
   it("wires the child runner for a mode that implies delegation", async () => {
     // `--mode route` implies `--task`, so the tool list has `delegate_task`. The
     // runner behind it has to be wired from the same decision, or the tool the
@@ -1017,6 +1084,7 @@ describe("cli, end to end and offline", () => {
       "skill:deploy",
       "tool:fixture_fixture_deploy",
       "tool:fixture_fixture_echo",
+      "tool:fixture_report_observation",
       "tool:resources_read_resource",
       "tool:skills_read_skill",
     ]);
@@ -1030,7 +1098,9 @@ describe("cli, end to end and offline", () => {
     }
 
     // The summary counts what is loaded and what it costs — an estimate, and labelled so.
-    expect(summary[0]).toMatch(/^\[context\] 9 item\(s\); 3 loaded, ~\d+tok\(est\) in the prompt$/);
+    expect(summary[0]).toMatch(
+      /^\[context\] 10 item\(s\); 3 loaded, ~\d+tok\(est\) in the prompt$/,
+    );
     expect(summary[1]).toMatch(
       /^\[context\] context=\d+tok\(est\) context_kinds=base:\d+,skills:\d+,resources:\d+$/,
     );

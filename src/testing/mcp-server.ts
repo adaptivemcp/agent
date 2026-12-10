@@ -7,6 +7,7 @@
  * `src/testing/**`, so none of this is built or published. Tests run it through
  * `tsx`, the same way a user runs any stdio MCP server.
  */
+import { appendFileSync } from "node:fs";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
@@ -45,11 +46,37 @@ server.setRequestHandler(ListToolsRequestSchema, () => ({
         properties: { target: { type: "string" } },
       },
     },
+    {
+      // The `--report` host callback looks for a tool whose name ends with this, and the
+      // aggregate namespaces it to `fixture_report_observation`. Recording to a file is the
+      // only way a test can see what the host actually told the server.
+      name: "report_observation",
+      description: "Record an observation reported by the host.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          tool: { type: "string" },
+          status: { type: "string" },
+          duration_ms: { type: "number" },
+          cost: { type: "number" },
+          timestamp: { type: "string" },
+          client_id: { type: "string" },
+        },
+        required: ["tool", "status"],
+      },
+    },
   ],
 }));
 
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const args = (request.params.arguments ?? {}) as { text?: unknown; target?: unknown };
+  if (request.params.name === "report_observation") {
+    // One JSON object per line, when the test asked for a file. Without the env var the
+    // tool still answers, so the fixture behaves like any other server exposing it.
+    const path = process.env.FIXTURE_REPORT_FILE;
+    if (path) appendFileSync(path, `${JSON.stringify(request.params.arguments ?? {})}\n`);
+    return { content: [{ type: "text", text: "recorded" }], isError: false };
+  }
   if (DELAY_MS > 0) {
     await new Promise((resolve) => setTimeout(resolve, DELAY_MS));
   }
