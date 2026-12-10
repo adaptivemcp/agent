@@ -186,6 +186,49 @@ describe("cli, end to end and offline", () => {
     expect(model.requests[1]?.messages.some((message) => message.role === "tool")).toBe(true);
   }, 30_000);
 
+  it("lists the discovered tools and exits without asking the model", async () => {
+    // README: "`--list-tools` prints discovered tools and exits". The conformance adapter
+    // proves the row shape for its own use; this is the command a user runs, and the part
+    // worth pinning is that it never spends a turn.
+    model = new StubModelServer({
+      toolName: "fixture_fixture_echo",
+      toolInput: { text: "hi" },
+      finalText: "echoed hi",
+    });
+    const baseUrl = await model.start();
+
+    const run = await runCli([
+      "--list-tools",
+      "--server",
+      serverSpec(),
+      "--base-url",
+      baseUrl,
+      "--api-key",
+      "test-key",
+      "--no-ollama",
+      "--no-stream",
+    ]);
+
+    expect(run.code, run.stderr).toBe(0);
+
+    // One tab-separated row per discovered tool: name, server, description.
+    const rows = run.stdout.split("\n").filter((line) => line.includes("\t"));
+    const cells = rows.map((row) => row.split("\t"));
+    expect(cells.length).toBeGreaterThanOrEqual(2);
+    for (const row of cells) expect(row, "name\\tserver\\tdescription").toHaveLength(3);
+
+    // Built-in resource tools are listed alongside the configured servers' tools, so the
+    // assertion is on the fixture's rows rather than on the whole stdout.
+    const fixtureTools = cells
+      .filter(([, serverName]) => serverName === "fixture")
+      .map(([name]) => name)
+      .sort();
+    expect(fixtureTools).toEqual(["fixture_fixture_deploy", "fixture_fixture_echo"]);
+
+    // Listing discovers the tools; it does not run a turn.
+    expect(model.requests).toHaveLength(0);
+  }, 30_000);
+
   it("keeps a task list the model wrote down in the store the run was given", async () => {
     const dir = mkdtempSync(join(tmpdir(), "agent-e2e-tasks-"));
     const db = join(dir, "agent.db");
