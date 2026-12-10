@@ -926,6 +926,97 @@ describe("cli, end to end and offline", () => {
     expect(run.stdout).toMatch(/decisions=1\b/);
   }, 30_000);
 
+  it("applies the documented --system1-backend precedence", async () => {
+    // `src/cli-args.ts`: "--system1-backend > $SYSTEM1_BACKEND > ollama". The env value is
+    // validated even when the flag wins, "a garbage $SYSTEM1_BACKEND is a config bug worth
+    // surfacing either way".
+    const stub = new StubModelServer({
+      respond: (request) => {
+        const content =
+          request.messages.find((message) => message.role === "system")?.content ?? "";
+        return content.includes("You are a decision engine")
+          ? {
+              text: JSON.stringify({
+                answers: {
+                  decoding: {
+                    type: "choice",
+                    choice: "balanced",
+                    probabilities: { balanced: 0.9 },
+                    confidence: 0.9,
+                  },
+                },
+              }),
+            }
+          : { text: "done" };
+      },
+    });
+    model = stub;
+    const baseUrl = await stub.start();
+    const args = [
+      "--system1",
+      "--prompt",
+      "say hi",
+      "--server",
+      serverSpec(),
+      "--base-url",
+      baseUrl,
+      "--api-key",
+      "test-key",
+      "--no-ollama",
+      "--no-stream",
+      "--db",
+      ":memory:",
+      "--max-steps",
+      "1",
+    ];
+    const env = (extra: Record<string, string>) => ({
+      SYSTEM1_BASE_URL: baseUrl,
+      SYSTEM1_API_KEY: "test-key",
+      LLAMA_API_KEY: "k",
+      ...extra,
+    });
+    const decisionPrompts = () =>
+      stub.requests.filter((request) =>
+        request.messages.some((message) =>
+          (message.content ?? "").includes("You are a decision engine"),
+        ),
+      ).length;
+
+    // 1. With no flag, the environment selects the tier (and it really runs).
+    let before = decisionPrompts();
+    const fromEnv = await runCli(
+      [...args, "--session", "cli-e2e-precedence-env"],
+      env({ SYSTEM1_BACKEND: "openai", SYSTEM1_MODEL: "fixture-decision" }),
+    );
+    expect(fromEnv.code, fromEnv.stderr).toBe(0);
+    expect(decisionPrompts() - before).toBe(1);
+
+    // 2. The flag wins over the environment: `ollama` means the local tier, not the stub.
+    before = decisionPrompts();
+    const flagWins = await runCli(
+      [...args, "--session", "cli-e2e-precedence-flag", "--system1-backend", "ollama"],
+      env({ SYSTEM1_BACKEND: "openai", SYSTEM1_MODEL: "fixture-decision" }),
+    );
+    expect(flagWins.code, flagWins.stderr).toBe(0);
+    expect(decisionPrompts() - before).toBe(0);
+
+    // 3. A garbage environment value is rejected even when the flag supplies the tier.
+    const badEnv = await runCli(
+      [
+        ...args,
+        "--session",
+        "cli-e2e-precedence-bad",
+        "--system1-backend",
+        "openai",
+        "--system1-model",
+        "fixture-decision",
+      ],
+      env({ SYSTEM1_BACKEND: "bogus" }),
+    );
+    expect(badEnv.code).toBe(2);
+    expect(badEnv.stderr).toContain('$SYSTEM1_BACKEND expects ollama|openai, got "bogus"');
+  }, 30_000);
+
   it("injects learned tool context, and --no-context leaves it out", async () => {
     // Help: "`--no-context  Don't inject learned tool context into the prompt`". The learned
     // block is derived from recorded usage, so this needs a turn that used a tool and a
