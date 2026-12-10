@@ -19,6 +19,16 @@ import {
 
 const DELAY_MS = Number(process.env.FIXTURE_DELAY_MS ?? "0");
 
+/** The job `start_job` hands out, and how many `get_job_status` polls it needs. */
+const JOB_ID = "job-1";
+const JOB_POLLS_TO_COMPLETE = 2;
+let jobPolls = 0;
+
+/** A tool result carrying one JSON object — the shape a job handle is parsed from. */
+function jsonResult(value: unknown) {
+  return { content: [{ type: "text" as const, text: JSON.stringify(value) }], isError: false };
+}
+
 const server = new Server(
   { name: "fixture", version: "0.0.0" },
   { capabilities: { tools: {}, resources: {} } },
@@ -57,6 +67,25 @@ server.setRequestHandler(ListToolsRequestSchema, () => ({
       },
     },
     {
+      // An asynchronous tool: the result is a job *handle*, still running.
+      name: "start_job",
+      description: "Start a long-running job and return its handle.",
+      inputSchema: {
+        type: "object",
+        properties: { name: { type: "string" } },
+      },
+    },
+    {
+      // The status tool `--await-jobs` polls. A real async server exposes one as an
+      // ordinary tool too; the host's poller calls it directly, not through the loop.
+      name: "get_job_status",
+      description: "Report a job's status, and its result once it finishes.",
+      inputSchema: {
+        type: "object",
+        properties: { job_id: { type: "string" } },
+      },
+    },
+    {
       // The `--report` host callback looks for a tool whose name ends with this, and the
       // aggregate namespaces it to `fixture_report_observation`. Recording to a file is the
       // only way a test can see what the host actually told the server.
@@ -90,6 +119,20 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const path = process.env.FIXTURE_REPORT_FILE;
     if (path) appendFileSync(path, `${JSON.stringify(request.params.arguments ?? {})}\n`);
     return { content: [{ type: "text", text: "recorded" }], isError: false };
+  }
+  if (request.params.name === "start_job") {
+    // A handle: `running`, so a host that opted in has something to await.
+    return jsonResult({ job_id: JOB_ID, status: "running" });
+  }
+  if (request.params.name === "get_job_status") {
+    jobPolls += 1;
+    // One line per poll, when the test asked for a file — the only way to see that a host
+    // polled at all, since the poller talks to the server behind the model's back.
+    const log = process.env.FIXTURE_JOB_LOG;
+    if (log) appendFileSync(log, `${JSON.stringify({ poll: jobPolls, job_id: JOB_ID })}\n`);
+    return jobPolls >= JOB_POLLS_TO_COMPLETE
+      ? jsonResult({ job_id: JOB_ID, status: "completed", result: "job done" })
+      : jsonResult({ job_id: JOB_ID, status: "running" });
   }
   if (DELAY_MS > 0) {
     await new Promise((resolve) => setTimeout(resolve, DELAY_MS));

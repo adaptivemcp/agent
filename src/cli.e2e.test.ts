@@ -256,7 +256,9 @@ describe("cli, end to end and offline", () => {
       "fixture_fixture_deploy",
       "fixture_fixture_echo",
       "fixture_fixture_publish",
+      "fixture_get_job_status",
       "fixture_report_observation",
+      "fixture_start_job",
     ]);
 
     // Listing discovers the tools; it does not run a turn.
@@ -1061,6 +1063,76 @@ describe("cli, end to end and offline", () => {
     expect(third.stderr).toContain("allows at most two tiers");
   }, 30_000);
 
+  it("awaits job handles with --await-jobs, and hands the handle back without it", async () => {
+    // Help: "`--await-jobs  Poll long-running tool jobs (job handles) to completion`".
+    // `start_job` answers with a `running` handle; the fixture's `get_job_status` finishes
+    // it on the second poll. Without the flag the model sees the handle; with it the model
+    // sees the final result — and the poller talks to the server behind the model's back,
+    // so the server's poll log is the only proof it ran.
+    const dir = mkdtempSync(join(tmpdir(), "agent-e2e-jobs-"));
+    const jobLog = join(dir, "jobs.log");
+    model = new StubModelServer({
+      toolName: "fixture_start_job",
+      toolInput: { name: "nightly" },
+      finalText: "job finished",
+    });
+    const baseUrl = await model.start();
+    const run = (awaitJobs: boolean) => {
+      rmSync(jobLog, { force: true });
+      return runCli(
+        [
+          "--prompt",
+          "run the nightly job",
+          "--server",
+          serverSpec({ FIXTURE_JOB_LOG: jobLog }),
+          "--base-url",
+          baseUrl,
+          "--api-key",
+          "test-key",
+          "--no-ollama",
+          "--no-stream",
+          "--db",
+          ":memory:",
+          "--session",
+          "cli-e2e-await-jobs",
+          "--max-steps",
+          "2",
+          ...(awaitJobs ? ["--await-jobs"] : []),
+        ],
+        { FIXTURE_JOB_LOG: jobLog },
+      );
+    };
+    // The tool result the model was handed on the second request.
+    const toolResult = (requestIndex: number): string => {
+      const message = model?.requests[requestIndex]?.messages.find(
+        (entry) => entry.role === "tool",
+      );
+      return typeof message?.content === "string" ? message.content : "";
+    };
+
+    // Without the flag: the handle is the result, so the conversation carries `running`.
+    const unawaited = await run(false);
+    expect(unawaited.code, unawaited.stderr).toBe(0);
+    expect(toolResult(1)).toContain('"status":"running"');
+    expect(toolResult(1)).not.toContain('"result":"job done"');
+    expect(existsSync(jobLog)).toBe(false);
+
+    // With the flag: two polls, then the model receives the completed payload instead.
+    model.requests.length = 0;
+    const awaited = await run(true);
+    expect(awaited.code, awaited.stderr).toBe(0);
+    expect(toolResult(1)).toContain('"status":"completed"');
+    expect(toolResult(1)).toContain('"result":"job done"');
+    expect(toolResult(1)).not.toContain('"status":"running"');
+    const polls = readFileSync(jobLog, "utf8").trim().split("\n");
+    expect(polls.map((line) => JSON.parse(line))).toEqual([
+      { poll: 1, job_id: "job-1" },
+      { poll: 2, job_id: "job-1" },
+    ]);
+
+    rmSync(dir, { recursive: true, force: true });
+  }, 60_000);
+
   it("keeps the catalog default until --router-min-invocations is reached, then routes", async () => {
     // Help: "`--router-min-invocations <n>  Invocations before the router trusts stats
     // (default: 10)`". Below the count the router recommends nothing and the catalog
@@ -1839,7 +1911,9 @@ describe("cli, end to end and offline", () => {
       "tool:fixture_fixture_deploy",
       "tool:fixture_fixture_echo",
       "tool:fixture_fixture_publish",
+      "tool:fixture_get_job_status",
       "tool:fixture_report_observation",
+      "tool:fixture_start_job",
       "tool:resources_read_resource",
       "tool:skills_read_skill",
     ]);
@@ -1854,7 +1928,7 @@ describe("cli, end to end and offline", () => {
 
     // The summary counts what is loaded and what it costs — an estimate, and labelled so.
     expect(summary[0]).toMatch(
-      /^\[context\] 12 item\(s\); 3 loaded, ~\d+tok\(est\) in the prompt$/,
+      /^\[context\] 14 item\(s\); 3 loaded, ~\d+tok\(est\) in the prompt$/,
     );
     expect(summary[1]).toMatch(
       /^\[context\] context=\d+tok\(est\) context_kinds=base:\d+,skills:\d+,resources:\d+$/,
