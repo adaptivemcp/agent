@@ -65,7 +65,7 @@ import { assembleContext, contextSummary, type ContextSection } from "./context.
 import { buildContextCatalog, formatContextCatalog } from "./context-catalog.js";
 import { listAllResources, resourcesPrompt, resourcesToolset } from "./resources.js";
 import { renderOneShot, stringify } from "./render.js";
-import type { ChatMessage, ChatModel, ToolExecutionResult, ToolSpec } from "./types.js";
+import type { AgentEvent, ChatMessage, ChatModel, ToolExecutionResult, ToolSpec } from "./types.js";
 
 async function main(): Promise<void> {
   let args: CliArgs;
@@ -852,14 +852,16 @@ async function main(): Promise<void> {
         return;
       }
       console.log(`[resume] ${suspension.question} → ${args.deny ? "denied" : "approved"}`);
+      const denials = { count: 0 };
       const result = await runAgent({
         ...runConfig,
         messages,
-        onEvent: (event) => renderOneShot(event, args.verbose),
+        onEvent: oneShotEvents(denials, args.verbose),
       });
       console.log(`
 [agent] stop=${result.stopReason} steps=${result.steps}${planUsage.summary()}${runtime.decisionCallSummary()}${contextSummary(context)}`);
       if (result.stopReason === "suspended") reportPaused(runtime, result.messages);
+      reportDenials(denials.count);
       return;
     }
 
@@ -921,7 +923,7 @@ async function main(): Promise<void> {
     // A denial is not a failure the model can fix, so the run still finishes —
     // but a supervising script has to be able to tell, which is what the
     // documented exit code 4 is for.
-    let denials = 0;
+    const denials = { count: 0 };
     const result = await runAgent({
       ...runConfig,
       messages: [
@@ -931,22 +933,14 @@ async function main(): Promise<void> {
         },
         { role: "user", content: args.prompt },
       ],
-      onEvent: (event) => {
-        if (event.type === "tool_result" && isGateDenial(event.result)) denials += 1;
-        renderOneShot(event, args.verbose);
-      },
+      onEvent: oneShotEvents(denials, args.verbose),
     });
 
     console.log(
       `\n[agent] stop=${result.stopReason} steps=${result.steps}${planUsage.summary()}${runtime.decisionCallSummary()}${contextSummary(context)}`,
     );
     if (result.stopReason === "suspended") reportPaused(runtime, result.messages);
-    if (denials > 0) {
-      console.log(
-        `[agent] ${denials} tool call(s) denied by the approval gate; exiting ${ExitCode.ApprovalDenied}`,
-      );
-      process.exitCode = ExitCode.ApprovalDenied;
-    }
+    reportDenials(denials.count);
     if (args.verbose) {
       console.log(`\n[execution-graph]\n${runtime.graphView()}`);
       console.log(`\n[tools-metadata]\n${runtime.toolsMetadata()}`);
@@ -1008,6 +1002,29 @@ function finalAssistantText(messages: ChatMessage[]): string {
  */
 function isGateDenial(result: ToolExecutionResult): boolean {
   return result.executed === false;
+}
+
+/** One-shot event sink: render each event and count calls the approval gate denied. */
+function oneShotEvents(denials: { count: number }, verbose: boolean) {
+  return (event: AgentEvent): void => {
+    if (event.type === "tool_result" && isGateDenial(event.result)) denials.count += 1;
+    renderOneShot(event, verbose);
+  };
+}
+
+/**
+ * Report denials and set the documented exit code (4).
+ *
+ * Shared by the plain one-shot path and `--resume --deny`: the resumed run denied the same
+ * call, so a supervising script must not be able to tell the two apart by exit code. Before
+ * this was shared, `--resume --deny` exited 0 while a plain denial exited 4.
+ */
+function reportDenials(count: number): void {
+  if (count === 0) return;
+  console.log(
+    `[agent] ${count} tool call(s) denied by the approval gate; exiting ${ExitCode.ApprovalDenied}`,
+  );
+  process.exitCode = ExitCode.ApprovalDenied;
 }
 
 /**

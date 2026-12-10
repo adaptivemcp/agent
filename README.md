@@ -107,8 +107,8 @@ do nothing at all in the REPL.)
   recorded, the run stops with exit `5`, and the work is _waiting_ rather than lost.
   `--suspensions` lists the session's paused runs, and `--resume <id>` continues the
   conversation it stopped in — the unresolved call simply runs, so the model is not
-  asked to redo the turn (`--deny` refuses it instead). All three need `--db` and
-  `--session`.
+  asked to redo the turn (`--deny` refuses it instead, and the run exits `4`, the same
+  code as any other gate denial). All three need `--db` and `--session`.
 - **Context catalog.** `--list-context` (one-shot) and the REPL's `/context` show
   what the agent currently carries: the prompt sections that are loaded, plus the
   skills, MCP resources and tools it could load, each with its source and an

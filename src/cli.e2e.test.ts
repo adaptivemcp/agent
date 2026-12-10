@@ -1115,4 +1115,68 @@ describe("cli, end to end and offline", () => {
 
     rmSync(dir, { recursive: true, force: true });
   }, 90_000);
+
+  it("refuses a paused call with --deny and exits 4, like any other gate denial", async () => {
+    // README: a call the approval gate denies in a non-interactive run exits 4. Answering a
+    // suspension with `--deny` is that same denial, so a supervisor must see the same code;
+    // before this was shared, `--deny` exited 0 because only the plain one-shot path counted.
+    const dir = mkdtempSync(join(tmpdir(), "agent-e2e-deny-"));
+    const db = join(dir, "agent.db");
+    const session = "cli-e2e-deny";
+    model = new StubModelServer({
+      toolName: "fixture_fixture_deploy",
+      toolInput: { target: "prod" },
+      finalText: "nothing was deployed",
+    });
+    const baseUrl = await model.start();
+    const common = [
+      "--server",
+      serverSpec(),
+      "--base-url",
+      baseUrl,
+      "--api-key",
+      "test-key",
+      "--no-ollama",
+      "--no-stream",
+      "--db",
+      db,
+      "--session",
+      session,
+      "--max-steps",
+      "3",
+    ];
+
+    const paused = await runCli(["--prompt", "deploy to prod", "--pause", ...common]);
+    expect(paused.code).toBe(5);
+    const id = /--resume (sus-[0-9a-f-]+)/.exec(paused.stdout)?.[1];
+    expect(id).toBeTruthy();
+
+    const denied = await runCli(["--resume", id!, "--deny", ...common]);
+
+    expect(denied.code).toBe(4);
+    expect(denied.stdout).toContain("[resume]");
+    expect(denied.stdout).toContain("→ denied");
+    expect(denied.stdout).toContain("denied by the approval gate; exiting 4");
+
+    rmSync(dir, { recursive: true, force: true });
+  }, 90_000);
+
+  it("rejects --deny without --resume as a usage error", async () => {
+    // The flag only means something when answering a suspension; silently ignoring it would
+    // make a script believe it refused a call that actually ran.
+    const dir = mkdtempSync(join(tmpdir(), "agent-e2e-deny-usage-"));
+    const run = await runCli([
+      "--deny",
+      "--db",
+      join(dir, "agent.db"),
+      "--session",
+      "cli-e2e-deny-usage",
+      "--no-ollama",
+    ]);
+
+    expect(run.code).toBe(2);
+    expect(run.stdout + run.stderr).toContain("--deny applies to --resume");
+
+    rmSync(dir, { recursive: true, force: true });
+  }, 30_000);
 });
