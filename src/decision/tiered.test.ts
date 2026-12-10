@@ -209,6 +209,67 @@ describe("TieredSystemOneBackend.answer", () => {
     // Both attempts together ≈ budget — failover never doubles the latency.
     expect(elapsed).toBeLessThan(budgetMs * 3);
   }, 5_000);
+
+  it("splits the budget evenly: the primary's own attempt is capped at half", async () => {
+    // README: the budget "is split across the tiers". The existing test proves the whole
+    // call fits in the budget; this pins the arithmetic — with two tiers the first slice is
+    // exactly budget/2, so a hung primary fails at 200ms of a 400ms budget, not at 400.
+    const budgetMs = 400;
+    const tiered = new TieredSystemOneBackend([fake("local", 0, hang), fake("remote", 1, hang)], {
+      budgetMs,
+    });
+
+    const error = await tiered.answer({}, {}).catch((e: unknown) => e);
+    const errors = (error as AggregateError).errors as Error[];
+
+    expect(errors[0]?.message).toBe(`system one: tier attempt exceeded ${budgetMs / 2}ms`);
+    // And the fallback gets the other half — not half of what the primary left, which is
+    // what a `budget / tiers` slice would give it (~100ms of a 400ms budget).
+    const second = Number(/exceeded (\d+)ms/.exec(errors[1]?.message ?? "")?.[1]);
+    expect(second).toBeGreaterThan(150);
+    expect(second).toBeLessThanOrEqual(budgetMs / 2);
+  }, 5_000);
+
+  it("defaults to the documented 8000ms budget", async () => {
+    // The doc claim is a number, so it is worth a test: with the default, the first tier's
+    // slice is 4000ms. A smaller default (or no budget at all) would return in ~0ms here.
+    const tiered = new TieredSystemOneBackend([
+      fake("local", 0, hang),
+      fake("remote", 1, async () => OK_RESPONSE),
+    ]);
+
+    const started = Date.now();
+    const response = await tiered.answer({}, {});
+    const elapsed = Date.now() - started;
+
+    expect(response).toBe(OK_RESPONSE);
+    // The hung primary had to burn its 4000ms slice before the fallback ran.
+    expect(elapsed).toBeGreaterThanOrEqual(3_900);
+    expect(elapsed).toBeLessThan(8_000);
+  }, 15_000);
+
+  it("a slow primary shortens the fallback's slice to what is left", async () => {
+    // "a slow first tier … the remote tier still gets the rest": the fallback must receive
+    // budget − elapsed, not a fresh slice. Here the primary fails at 250ms of a 600ms
+    // budget, so the fallback's attempt is capped near 350ms rather than 600ms.
+    const budgetMs = 600;
+    const slowFailure = fake("local", 0, async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      throw new Error("local down");
+    });
+    const tiered = new TieredSystemOneBackend([slowFailure, fake("remote", 1, hang)], {
+      budgetMs,
+    });
+
+    const error = await tiered.answer({}, {}).catch((e: unknown) => e);
+    const errors = (error as AggregateError).errors as Error[];
+    expect(errors[0]?.message).toBe("local down");
+
+    const remaining = Number(/exceeded (\d+)ms/.exec(errors[1]?.message ?? "")?.[1]);
+    // Clearly the remainder, not a fresh 600 and not the even split's 300.
+    expect(remaining).toBeGreaterThan(150);
+    expect(remaining).toBeLessThan(400);
+  }, 5_000);
 });
 
 describe("TieredSystemOneBackend through SystemOneAdvisor", () => {
