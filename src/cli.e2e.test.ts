@@ -734,6 +734,69 @@ describe("cli, end to end and offline", () => {
     rmSync(dir, { recursive: true, force: true });
   }, 30_000);
 
+  it("reports an unusable plan and runs the step anyway", async () => {
+    // AGENTS.md: "A pass that cannot plan is reported (`warning: planning pass skipped (…)`)
+    // and the step proceeds unplanned." The success path is covered above; this is the
+    // documented degradation, which nothing exercised.
+    const dir = mkdtempSync(join(tmpdir(), "agent-e2e-plan-skip-"));
+    const db = join(dir, "agent.db");
+    model = new StubModelServer({
+      respond: (request) => {
+        const isPlanning = request.messages.some(
+          (message) =>
+            message.role === "system" && (message.content ?? "").includes("planning pass"),
+        );
+        // Nothing the parser can turn into steps: prose would be read as a one-step plan.
+        if (isPlanning) return { text: "" };
+        const answered = request.messages.some((message) => message.role === "tool");
+        return answered
+          ? { text: "done" }
+          : { toolName: "fixture_fixture_echo", toolInput: { text: "hi" } };
+      },
+    });
+    const baseUrl = await model.start();
+
+    const run = await runCli([
+      "--prompt",
+      "echo something",
+      "--plan-interval",
+      "1",
+      "--server",
+      serverSpec(),
+      "--base-url",
+      baseUrl,
+      "--api-key",
+      "test-key",
+      "--no-ollama",
+      "--no-stream",
+      "--db",
+      db,
+      "--session",
+      "cli-e2e-plan-skip",
+      "--max-steps",
+      "2",
+    ]);
+
+    // Never fatal: the run proceeds and completes its step.
+    expect(run.code, run.stderr).toBe(0);
+    expect(run.stdout).toContain("echo: hi");
+    expect(run.stdout).toContain("stop=completed");
+    expect(run.stderr).toContain(
+      "warning: planning pass skipped (the planning pass produced no usable steps)",
+    );
+    // Nothing usable was injected or recorded: no plan turn, no plan in history.
+    expect(run.stdout).not.toContain("Plan (asked before step");
+    const store = new MemoryStore({ path: db });
+    const history = store.getSteps?.("cli-e2e-plan-skip") ?? [];
+    store.close();
+    expect(history.filter((step) => step.kind === "plan")).toEqual([]);
+    // Both due passes ran and were counted — the calls were made and paid for either way.
+    expect(run.stdout).toContain("plans=2");
+    expect(run.stderr.match(/warning: planning pass skipped/g) ?? []).toHaveLength(2);
+
+    rmSync(dir, { recursive: true, force: true });
+  }, 30_000);
+
   it("persists the conversation with --history and restores it on the next run", async () => {
     // Help: "`--history <file>` Persist/restore the conversation (JSON)". The restore path
     // had no test, so a REPL that dropped it would lose every session silently.
