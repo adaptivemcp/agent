@@ -1100,6 +1100,106 @@ describe("cli, end to end and offline", () => {
     expect(run.stdout).toMatch(/decisions=1\b/);
   }, 30_000);
 
+  it("accounts for decision calls the same way in the summary and in /decision", async () => {
+    // `decisionCallSummary()` is the one format both surfaces print (#73's twin: a decision
+    // is the run's own model call made outside the tool loop, so no tool telemetry sees it).
+    // The REPL has no run summary, so `/decision`'s running total is its only accounting —
+    // and the two must agree.
+    const stub = new StubModelServer({
+      respond: (request) => {
+        const decision = request.messages.some((message) =>
+          (message.content ?? "").includes("You are a decision engine"),
+        );
+        if (decision) {
+          return {
+            text: JSON.stringify({
+              answers: {
+                decoding: {
+                  type: "choice",
+                  choice: "balanced",
+                  probabilities: { balanced: 0.9 },
+                  confidence: 0.9,
+                },
+              },
+            }),
+          };
+        }
+        return { text: "done" };
+      },
+    });
+    model = stub;
+    const baseUrl = await stub.start();
+    const env = { SYSTEM1_BASE_URL: baseUrl, SYSTEM1_API_KEY: "test-key" };
+    const common = [
+      "--system1",
+      "--system1-backend",
+      "openai",
+      "--system1-model",
+      "fixture-decision",
+      "--server",
+      serverSpec(),
+      "--base-url",
+      baseUrl,
+      "--api-key",
+      "test-key",
+      "--no-ollama",
+      "--no-stream",
+      "--db",
+      ":memory:",
+      "--max-steps",
+      "1",
+    ];
+
+    const run = await runCli(
+      ["--prompt", "say hi", ...common, "--session", "cli-e2e-account"],
+      env,
+    );
+    expect(run.code, run.stderr).toBe(0);
+    const summary = /decisions=(\d+) decision_tokens=(\d+) decision_ms=(\d+)/.exec(run.stdout);
+    expect(summary, run.stdout).toBeTruthy();
+    expect(Number(summary![1])).toBe(1);
+    // The stub reports 1 prompt + 1 completion token per call.
+    expect(Number(summary![2])).toBe(2);
+
+    const repl = await runReplCli(
+      [...common, "--session", "cli-e2e-account-repl"],
+      [
+        { after: "you> ", send: "say hi\n" },
+        { after: "you> ", send: "/decision\n" },
+        { after: "you> ", send: "/exit\n" },
+      ],
+      env,
+    );
+    expect(repl.code, repl.stderr).toBe(0);
+    const total = /this run: decisions=(\d+) decision_tokens=(\d+) decision_ms=(\d+)/.exec(
+      repl.stdout,
+    );
+    expect(total, repl.stdout).toBeTruthy();
+    // Same counting and same token sum as the one-shot summary.
+    expect(total![1]).toBe(summary![1]);
+    expect(total![2]).toBe(summary![2]);
+
+    // A run without `--system1` prints exactly what it printed before: no accounting line.
+    const plain = await runCli([
+      "--prompt",
+      "say hi",
+      "--server",
+      serverSpec(),
+      "--base-url",
+      baseUrl,
+      "--api-key",
+      "test-key",
+      "--no-ollama",
+      "--no-stream",
+      "--db",
+      ":memory:",
+      "--max-steps",
+      "1",
+    ]);
+    expect(plain.code, plain.stderr).toBe(0);
+    expect(plain.stdout).not.toContain("decisions=");
+  }, 30_000);
+
   it("fails over along --system1-backend ollama,openai and rejects a third tier", async () => {
     // `parseTierList`: "at most two tiers (one fallback per decision call)". The REPL's
     // `/decision` is where the attribution is visible: `backend <id> (fell back from <id>)`.
