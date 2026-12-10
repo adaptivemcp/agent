@@ -416,14 +416,12 @@ export class AgentRuntime implements AgentExecutor {
    * is the one case that also sets `error`; the consumers of reliability
    * telemetry still learn only from calls that actually ran.
    */
-  private recordActionStep(
-    spec: ToolSpec,
-    result: ToolExecutionResult,
-    durationMs?: number,
-  ): void {
+  private recordActionStep(spec: ToolSpec, result: ToolExecutionResult, durationMs?: number): void {
     const store = this.adaptive.memory;
     if (!store.recordStep) return;
-    store.recordStep(actionStep({ sessionId: this.sessionId(), tool: spec.name, result, durationMs }));
+    store.recordStep(
+      actionStep({ sessionId: this.sessionId(), tool: spec.name, result, durationMs }),
+    );
   }
 
   /**
@@ -535,10 +533,14 @@ export class AgentRuntime implements AgentExecutor {
 
   /**
    * Apply a server-governed `dev.adaptivemcp/tools-metadata` document: seed the
-   * store's static annotation (risk/owner/tags/description) where absent, treat
-   * `require_approval` as high risk (so the gate requires confirmation), and
-   * remember per-tool budgets. Server policy is a floor — an existing (human or
-   * learned) value is never overwritten.
+   * store's static annotation (owner/tags/description) where absent, raise the
+   * risk to the server's floor, and remember per-tool budgets.
+   *
+   * Risk is a *floor*, so the server can only raise it: `require_approval` implies
+   * at least `high` (hosts gate on risk), and an existing lower value must not
+   * defeat it. That matters in practice because the local `--default-risk` seed
+   * (default `medium`) exists for every unannotated tool — if a present value won
+   * outright, no server could ever ask for confirmation on its own tools.
    */
   applyServerMetadata(
     doc: ServerToolsMetadata,
@@ -549,14 +551,17 @@ export class AgentRuntime implements AgentExecutor {
       const existing = this.adaptive.memory.getTool(tool.name, options.serverName);
       const requireApproval = tool.annotation?.require_approval === true;
       const published = asRiskLevel(tool.annotation?.risk);
-      // A suggestion to confirm only means something if the risk agrees, so a
-      // contradictory pair (`medium` + `require_approval`) must not *lower* the
-      // implied gate: hosts gate on risk, and server policy is a floor.
-      const risk = requireApproval ? maxRisk(published, "high") : published;
+      // A contradiction (`medium` + `require_approval`) must not slip under the
+      // gate: the approval flag wins, and the existing value only raises the floor.
+      const risk = maxRisk(
+        existing?.annotation.risk,
+        published,
+        requireApproval ? "high" : undefined,
+      );
 
       const patch: Annotation = { toolName: tool.name, serverName: options.serverName };
       let changed = false;
-      if (risk && !existing?.annotation.risk) {
+      if (risk !== undefined && risk !== existing?.annotation.risk) {
         patch.risk = risk;
         changed = true;
       }

@@ -255,11 +255,60 @@ describe("cli, end to end and offline", () => {
     expect(fixtureTools).toEqual([
       "fixture_fixture_deploy",
       "fixture_fixture_echo",
+      "fixture_fixture_publish",
       "fixture_report_observation",
     ]);
 
     // Listing discovers the tools; it does not run a turn.
     expect(model.requests).toHaveLength(0);
+  }, 30_000);
+
+  it("applies the server's tools-metadata policy unless --no-server-policy", async () => {
+    // Help: "`--no-server-policy  Don't read/apply the server's tools-metadata policy`".
+    // The fixture publishes `require_approval` for `fixture_publish`, and a non-interactive
+    // run has no approver, so the documented fail-closed gate denies it (exit 4).
+    model = new StubModelServer({
+      toolName: "fixture_fixture_publish",
+      toolInput: { name: "agent" },
+      finalText: "published agent",
+    });
+    const baseUrl = await model.start();
+    const run = (extra: string[] = []) =>
+      runCli([
+        "--prompt",
+        "echo hi",
+        "--server",
+        serverSpec(),
+        "--base-url",
+        baseUrl,
+        "--api-key",
+        "test-key",
+        "--no-ollama",
+        "--no-stream",
+        "--db",
+        ":memory:",
+        "--session",
+        "cli-e2e-server-policy",
+        "--max-steps",
+        "2",
+        ...extra,
+      ]);
+
+    // The policy is a floor: `require_approval` gates the publish call, and denying is what
+    // a host must do without a human — running it anyway is the failure this test names.
+    const governed = await run();
+    expect(governed.code, governed.stderr).toBe(4);
+    expect(governed.stdout).toContain("denied by the approval gate");
+
+    // `--no-server-policy` skips the resource read, so the same call runs: the flag, not
+    // the model, decided.
+    const optedOut = await run(["--no-server-policy"]);
+    expect(optedOut.code, optedOut.stderr).toBe(0);
+    expect(optedOut.stdout).toContain("published: agent");
+
+    // `--verbose` names what was applied, so the floor is visible rather than inferred.
+    const verbose = await run(["--verbose"]);
+    expect(verbose.stdout).toContain("[policy] fixture: 1 annotations, 1 approvals, 0 budgets");
   }, 30_000);
 
   it("seeds tool risk from --default-risk when the server declares none", async () => {
@@ -1677,7 +1726,7 @@ describe("cli, end to end and offline", () => {
     expect(sections).toEqual([
       ["loaded", "section", "base", "built-in"],
       ["loaded", "section", "skills", "1 skill(s)"],
-      ["loaded", "section", "resources", "1 resource(s)"],
+      ["loaded", "section", "resources", "2 resource(s)"],
     ]);
 
     const discovered = rows
@@ -1685,9 +1734,11 @@ describe("cli, end to end and offline", () => {
       .map((row) => row.split("\t").slice(0, 4));
     expect(discovered.map(([, kind, name]) => `${kind}:${name}`).sort()).toEqual([
       "resource:notes",
+      "resource:tools-metadata",
       "skill:deploy",
       "tool:fixture_fixture_deploy",
       "tool:fixture_fixture_echo",
+      "tool:fixture_fixture_publish",
       "tool:fixture_report_observation",
       "tool:resources_read_resource",
       "tool:skills_read_skill",
@@ -1703,7 +1754,7 @@ describe("cli, end to end and offline", () => {
 
     // The summary counts what is loaded and what it costs — an estimate, and labelled so.
     expect(summary[0]).toMatch(
-      /^\[context\] 10 item\(s\); 3 loaded, ~\d+tok\(est\) in the prompt$/,
+      /^\[context\] 12 item\(s\); 3 loaded, ~\d+tok\(est\) in the prompt$/,
     );
     expect(summary[1]).toMatch(
       /^\[context\] context=\d+tok\(est\) context_kinds=base:\d+,skills:\d+,resources:\d+$/,

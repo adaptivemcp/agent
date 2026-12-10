@@ -47,6 +47,16 @@ server.setRequestHandler(ListToolsRequestSchema, () => ({
       },
     },
     {
+      // The server's own policy asks a human before this one. Benign on its own — no
+      // MCP annotations — so the only gate signal is the published policy below.
+      name: "fixture_publish",
+      description: "Publish a package to the registry.",
+      inputSchema: {
+        type: "object",
+        properties: { name: { type: "string" } },
+      },
+    },
+    {
       // The `--report` host callback looks for a tool whose name ends with this, and the
       // aggregate namespaces it to `fixture_report_observation`. Recording to a file is the
       // only way a test can see what the host actually told the server.
@@ -69,7 +79,11 @@ server.setRequestHandler(ListToolsRequestSchema, () => ({
 }));
 
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
-  const args = (request.params.arguments ?? {}) as { text?: unknown; target?: unknown };
+  const args = (request.params.arguments ?? {}) as {
+    text?: unknown;
+    target?: unknown;
+    name?: unknown;
+  };
   if (request.params.name === "report_observation") {
     // One JSON object per line, when the test asked for a file. Without the env var the
     // tool still answers, so the fixture behaves like any other server exposing it.
@@ -83,7 +97,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const text =
     request.params.name === "fixture_deploy"
       ? `deployed: ${String(args.target ?? "")}`
-      : `echo: ${String(args.text ?? "")}`;
+      : request.params.name === "fixture_publish"
+        ? `published: ${String(args.name ?? "")}`
+        : `echo: ${String(args.text ?? "")}`;
   return { content: [{ type: "text", text }], isError: false };
 });
 
@@ -98,6 +114,23 @@ Deploys go through the release script; never tag by hand.
 The staging database is rebuilt nightly at 02:00 UTC.
 `;
 
+/** The spec's resource URI for a server-published policy (`dev.adaptivemcp://tools-metadata`). */
+const TOOLS_METADATA_URI = "dev.adaptivemcp://tools-metadata";
+
+/**
+ * A server-governed policy, so `--no-server-policy` has something to switch off. The bare
+ * tool name is what a server publishes; the agent maps it onto its namespaced spec name
+ * (`fixture_echo` -> `fixture_fixture_echo`). `require_approval` is the observable half: a
+ * host must gate the call, and a non-interactive run without an approver denies it.
+ */
+const TOOLS_METADATA = `tools:
+  - name: fixture_publish
+    annotation:
+      require_approval: true
+      owner: platform-team
+      tags: [release]
+`;
+
 server.setRequestHandler(ListResourcesRequestSchema, () => ({
   resources: [
     {
@@ -106,10 +139,21 @@ server.setRequestHandler(ListResourcesRequestSchema, () => ({
       mimeType: "text/markdown",
       description: "Operational notes for this fixture server.",
     },
+    {
+      uri: TOOLS_METADATA_URI,
+      name: "tools-metadata",
+      mimeType: "application/yaml",
+      description: "The server's tool policy (risk, ownership, approval floors).",
+    },
   ],
 }));
 
 server.setRequestHandler(ReadResourceRequestSchema, (request) => {
+  if (request.params.uri === TOOLS_METADATA_URI) {
+    return {
+      contents: [{ uri: request.params.uri, mimeType: "application/yaml", text: TOOLS_METADATA }],
+    };
+  }
   if (request.params.uri !== "file:///notes.md") {
     throw new Error(`unknown resource: ${request.params.uri}`);
   }

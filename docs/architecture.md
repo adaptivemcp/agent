@@ -210,13 +210,13 @@ disables selection.
   context ("often with …").
 - **Server governance.** `StdioToolset`/`HttpToolset` advertise the extension
   and read `dev.adaptivemcp://tools-metadata`; `AgentRuntime.applyServerMetadata`
-  applies the published annotation/`require_approval`/budget as a floor (never
-  overriding a human or learned value). Two rules keep "floor" honest: a
-  `require_approval` suggestion implies at least `high` risk even if the
-  document pairs it with a lower one (hosts gate on risk, so a contradictory
-  pair cannot lower the gate), and an unrecognised risk value from that
-  untrusted document is ignored rather than stored. `/policy` shows what is in
-  effect.
+  applies the published annotation/`require_approval`/budget as a floor: risk is
+  raised to the published value but never lowered, so a `require_approval`
+  suggestion implies at least `high` risk even when the document pairs it with a
+  lower one, and the local `--default-risk` seed cannot defeat it (hosts gate on
+  risk). `owner`/`tags`/`description` only fill gaps, so a human or learned value
+  stands, and an unrecognised risk value from that untrusted document is ignored
+  rather than stored. `/policy` shows what is in effect.
 
 ## Transports, resolution & robustness
 
