@@ -1189,9 +1189,17 @@ describe("cli, end to end and offline", () => {
     expect(id).toBeTruthy();
 
     // The paused run is listed for the session — and listing needs no MCP server.
+    // The listing is a table: `<id>\t<createdAt>\t<question>`. Each column is asserted,
+    // because `toContain(id)` would still pass if the date or the question were dropped.
     const listed = await runCli(["--suspensions", "--db", db, "--session", session]);
     expect(listed.code).toBe(0);
-    expect(listed.stdout).toContain(id!);
+    const rows = listed.stdout.split("\n").filter((line) => line.includes("\t"));
+    expect(rows, listed.stdout).toHaveLength(1);
+    const cells = rows[0]!.split("\t");
+    expect(cells, rows[0]).toHaveLength(3);
+    expect(cells[0]).toBe(id);
+    expect(cells[1]).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/); // ISO timestamp
+    expect(cells[2]).toContain("fixture_fixture_deploy"); // the question names the tool
 
     const resumed = await runCli(["--resume", id!, ...common]);
 
@@ -1206,6 +1214,23 @@ describe("cli, end to end and offline", () => {
 
     rmSync(dir, { recursive: true, force: true });
   }, 90_000);
+
+  it("says a session has no paused runs rather than printing an empty table", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agent-e2e-no-suspensions-"));
+    const run = await runCli([
+      "--suspensions",
+      "--db",
+      join(dir, "agent.db"),
+      "--session",
+      "cli-e2e-no-suspensions",
+    ]);
+
+    expect(run.code).toBe(0);
+    expect(run.stdout.trim()).toBe("[paused] none for session cli-e2e-no-suspensions");
+    expect(run.stderr).toBe("");
+
+    rmSync(dir, { recursive: true, force: true });
+  }, 30_000);
 
   it("refuses a paused call with --deny and exits 4, like any other gate denial", async () => {
     // README: a call the approval gate denies in a non-interactive run exits 4. Answering a
