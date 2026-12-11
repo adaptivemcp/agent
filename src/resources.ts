@@ -138,8 +138,18 @@ export function resourcesToolset(toolsets: ResourceToolset[]): Toolset {
       }
 
       let owned: ResourceToolset | undefined;
+      let listingFailed = false;
       for (const toolset of toolsets) {
-        if ((await listedBy(toolset)).includes(args.uri)) {
+        let uris: string[];
+        try {
+          uris = await listedBy(toolset);
+        } catch {
+          // A listing that fails says nothing about what the server owns; keep going and let
+          // the next read try again (the failure is not cached).
+          listingFailed = true;
+          continue;
+        }
+        if (uris.includes(args.uri)) {
           owned = toolset;
           break;
         }
@@ -147,7 +157,9 @@ export function resourcesToolset(toolsets: ResourceToolset[]): Toolset {
       if (!owned) {
         return {
           ok: false,
-          error: `unknown resource: "${args.uri}" (only resources the servers listed can be read)`,
+          error:
+            `unknown resource: "${args.uri}" (only resources the servers listed can be read)` +
+            (listingFailed ? "; a server could not be listed, so try again" : ""),
         };
       }
 
@@ -187,10 +199,15 @@ const listings = new WeakMap<ResourceToolset, Promise<string[]>>();
 function listedBy(toolset: ResourceToolset): Promise<string[]> {
   let listing = listings.get(toolset);
   if (!listing) {
-    listing = toolset
-      .listResources()
-      .then((resources) => resources.map((resource) => resource.uri))
-      .catch(() => []);
+    listing = toolset.listResources().then(
+      (resources) => resources.map((resource) => resource.uri),
+      (error: unknown) => {
+        // A failed listing is not "no resources". Caching it made one transient error refuse
+        // every later read of a resource the prompt index had listed — for the whole process.
+        listings.delete(toolset);
+        throw error;
+      },
+    );
     listings.set(toolset, listing);
   }
   return listing;

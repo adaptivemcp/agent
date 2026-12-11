@@ -181,6 +181,35 @@ describe("resources", () => {
     expect(listings).toBe(1);
   });
 
+  it("retries a listing that failed instead of caching an empty catalog", async () => {
+    // A failed listing is not "no resources". It used to be cached as `[]`, so one transient
+    // error refused a URI the prompt index shows for the rest of the process.
+    let lists = 0;
+    const flaky: ResourceToolset = {
+      serverName: "srv",
+      async listResources() {
+        lists += 1;
+        if (lists === 1) throw new Error("temporary listing failure");
+        return [{ uri: "file:///a.md", name: "a" }];
+      },
+      async readResource() {
+        return "the content";
+      },
+      async close() {
+        // nothing
+      },
+    };
+    const toolsetUnderTest = resourcesToolset([flaky]);
+
+    const first = await toolsetUnderTest.callTool(READ_RESOURCE_TOOL, { uri: "file:///a.md" });
+    expect(first.ok).toBe(false);
+    expect(first.error).toContain("a server could not be listed");
+
+    const second = await toolsetUnderTest.callTool(READ_RESOURCE_TOOL, { uri: "file:///a.md" });
+    expect(second).toEqual({ ok: true, output: "the content" });
+    expect(lists).toBe(2);
+  });
+
   it("validates the arguments and rejects unknown tools", async () => {
     const toolsetUnderTest = resourcesToolset([toolset("srv", { "file:///a.md": "x" })]);
 
