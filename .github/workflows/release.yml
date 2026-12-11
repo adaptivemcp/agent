@@ -26,16 +26,16 @@ jobs:
       contents: write # the GitHub Release on the tag
       id-token: write # npm exchanges this OIDC token for an upload credential
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The release notes are derived from the commits since the previous tag. A shallow
           # clone has neither, so `git describe` finds no previous tag and `git log` sees one
           # commit — which is how v0.5.3 shipped an empty Release body.
           fetch-depth: 0
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.15.1
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
