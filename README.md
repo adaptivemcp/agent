@@ -513,7 +513,8 @@ pnpm dev -- \
 ```
 
 - `--server "name=command args"` is repeatable; tool names are always namespaced
-  `<server>_<tool>`. For a server that needs its own working directory or
+  `<server>_<tool>` (a sanitised collision — `read.file` and `read_file` are the
+  same name — gets a numeric suffix, so every tool stays callable). For a server that needs its own working directory or
   environment (e.g. QC, which resolves `qc.toml` and secrets from `cwd`), pass a
   JSON object instead:
   `--server '{"name":"qc","command":"/path/.venv/bin/qc","args":["mcp"],"cwd":"/path/project","env":{"QC_SQLITE_PATH":"/path/demo.db"}}'`.

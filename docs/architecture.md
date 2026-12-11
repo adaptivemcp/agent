@@ -227,7 +227,7 @@ disables selection.
   (Streamable HTTP, with static `headers` for a bearer token) both implement
   `ResourceToolset` (`listTools`/`callTool`/`listResources`/`readResource`/
   `instructions`). `AggregateToolset` namespaces several servers into one flat
-  tool list. `--server` accepts the `name=command args` shorthand or a JSON
+  tool list, adding a numeric suffix when sanitising maps two tools onto one name. `--server` accepts the `name=command args` shorthand or a JSON
   object: `{"name","command","args","cwd","env"}` for stdio, or
   `{"name","transport":"http","url","headers"}` for HTTP.
 - **Authentication.** Two paths, both landing on the request `Authorization`

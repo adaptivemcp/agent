@@ -82,8 +82,13 @@ export class InMemoryToolset implements Toolset {
 
 /**
  * Combine several toolsets into one flat tool list. Tool names are namespaced as
- * `<server>_<tool>` when `namespaced` (default) to avoid collisions across
- * servers, mirroring how hosts expose multiple MCP servers to a model.
+ * `<server>_<tool>` when `namespaced` (default), mirroring how hosts expose multiple MCP
+ * servers to a model.
+ *
+ * Sanitising can still map two tools onto one name — a dot and an underscore both become
+ * `_`, and two server names can sanitise the same way — so a collision gets a deterministic
+ * numeric suffix. Keeping only the last route (the old behaviour) left the first tool listed
+ * under a name that called a *different* tool.
  */
 export class AggregateToolset implements Toolset {
   readonly serverName = "aggregate";
@@ -99,7 +104,13 @@ export class AggregateToolset implements Toolset {
     this.route.clear();
     for (const toolset of this.toolsets) {
       for (const spec of await toolset.listTools()) {
-        const name = this.namespaced ? `${sanitize(toolset.serverName)}_${sanitize(spec.name)}` : spec.name;
+        const base = this.namespaced
+          ? `${sanitize(toolset.serverName)}_${sanitize(spec.name)}`
+          : spec.name;
+        // Every tool stays addressable: a suffix is cheaper than a name that silently reaches
+        // the wrong server.
+        let name = base;
+        for (let suffix = 2; this.route.has(name); suffix += 1) name = `${base}_${suffix}`;
         this.route.set(name, { toolset, originalName: spec.name });
         specs.push({ ...spec, name, serverName: toolset.serverName });
       }
