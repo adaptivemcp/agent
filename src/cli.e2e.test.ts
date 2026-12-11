@@ -3014,6 +3014,14 @@ describe("cli, end to end and offline", () => {
       expect(run.stderr, label).not.toMatch(/^\s+at /m);
     }
 
+    // A catalog file is configuration (exit 3), not a command-line error, but it must still
+    // be a sentence: `JSON.parse(readFileSync(...))` used to surface `error: ENOENT: no such
+    // file or directory, open '…'`, which names neither the flag nor what the file should be.
+    const badCatalog = await runCli(["--models", join(dir, "missing.json"), "--no-ollama"]);
+    expect(badCatalog.code).toBe(3);
+    expect(badCatalog.stdout + badCatalog.stderr).toContain("could not read the model catalog");
+    expect(badCatalog.stderr).not.toMatch(/^\s+at /m);
+
     rmSync(dir, { recursive: true, force: true });
   }, 60_000);
 

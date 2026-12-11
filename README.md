@@ -373,6 +373,10 @@ Built-in integrations (only those whose key is set become active):
 }
 ```
 
+A catalog file that cannot be read, is not JSON, or whose `models` entry lacks an `id` stops
+the run before anything spawns, with the file and the problem named (`exit 3`) — a bad catalog
+is configuration, never a mid-run surprise.
+
 `costWeight`/`latencyWeight` feed the Router (lower latency weight = faster).
 Selection starts after `--router-min-invocations` (default 10) observations per
 tool, so it needs either a few runs against a persistent `--db` or a lower

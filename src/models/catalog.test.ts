@@ -57,7 +57,9 @@ describe("ModelCatalog", () => {
   });
 
   it("rejects an unknown explicit default", () => {
-    expect(() => new ModelCatalog([LOCAL], { LLAMA_API_KEY: "k" }, "nope")).toThrow(/not an available model/);
+    expect(() => new ModelCatalog([LOCAL], { LLAMA_API_KEY: "k" }, "nope")).toThrow(
+      /not an available model/,
+    );
   });
 
   it("loads built-ins and merges a catalog file", () => {
@@ -82,9 +84,46 @@ describe("ModelCatalog", () => {
     );
 
     const catalog = loadCatalog({ file, env: { LLAMA_API_KEY: "k", CUSTOM_KEY: "c" } });
-    expect(catalog.list().map((integration) => integration.id).sort()).toEqual(["custom", "local"]);
+    expect(
+      catalog
+        .list()
+        .map((integration) => integration.id)
+        .sort(),
+    ).toEqual(["custom", "local"]);
     expect(catalog.defaultId).toBe("local");
-    expect(catalog.routingOptions()).toContainEqual({ id: "custom", costWeight: 9, latencyWeight: 1 });
+    expect(catalog.routingOptions()).toContainEqual({
+      id: "custom",
+      costWeight: 9,
+      latencyWeight: 1,
+    });
+  });
+
+  it("names the flag and the problem when the catalog file cannot be used", () => {
+    // These used to reach the user as `error: ENOENT: …` or a bare V8 `SyntaxError`: neither
+    // says which flag caused it or what the file should contain. Exit code and prefix come
+    // from the CLI's catch; this is the sentence it prints.
+    const dir = mkdtempSync(join(tmpdir(), "agent-catalog-"));
+    const missing = join(dir, "missing.json");
+    const invalid = join(dir, "invalid.json");
+    const array = join(dir, "array.json");
+    const wrongModels = join(dir, "wrong-models.json");
+    const noId = join(dir, "no-id.json");
+    writeFileSync(invalid, "{ not json");
+    writeFileSync(array, "[]");
+    writeFileSync(wrongModels, JSON.stringify({ models: "local" }));
+    writeFileSync(noId, JSON.stringify({ models: [{ model: "x" }] }));
+
+    expect(() => loadCatalog({ file: missing, env: {} })).toThrow(
+      /^could not read the model catalog ".*missing\.json": ENOENT/,
+    );
+    expect(() => loadCatalog({ file: invalid, env: {} })).toThrow(/is not valid JSON: /);
+    expect(() => loadCatalog({ file: array, env: {} })).toThrow(
+      /must be a JSON object with a "models" array/,
+    );
+    expect(() => loadCatalog({ file: wrongModels, env: {} })).toThrow(/must have a "models" array/);
+    expect(() => loadCatalog({ file: noId, env: {} })).toThrow(
+      /entry 0 needs a non-empty string "id"/,
+    );
   });
 
   it("built-ins require their keys (local needs LLAMA/AI key)", () => {

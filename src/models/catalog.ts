@@ -72,7 +72,11 @@ export class ModelCatalog {
   private readonly env: NodeJS.ProcessEnv;
   readonly defaultId: string;
 
-  constructor(integrations: ModelIntegration[], env: NodeJS.ProcessEnv = process.env, defaultId?: string) {
+  constructor(
+    integrations: ModelIntegration[],
+    env: NodeJS.ProcessEnv = process.env,
+    defaultId?: string,
+  ) {
     this.env = env;
     this.integrations = integrations.filter((integration) => isAvailable(integration, env));
     if (this.integrations.length === 0) {
@@ -141,6 +145,51 @@ export class ModelCatalog {
  * or `$AGENT_MODELS`). File entries with a known `id` override the matching
  * built-in field-by-field; new ids are appended last.
  */
+/** The message half of a caught error, so the sentence never reads "Error: …". */
+function reason(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Read and shape-check a catalog file before it is merged.
+ *
+ * `JSON.parse(readFileSync(...))` used to reach the user as-is: a missing file printed
+ * `error: ENOENT: no such file or directory, open 'nope'`, and invalid JSON printed V8's
+ * `SyntaxError` text. Neither names the flag that caused it or what the file should be, which
+ * is the same reason the agent config loader wraps its own read. The shape check stops at what
+ * would otherwise become a `TypeError` deeper in (`"models": "x"` is not iterable; an entry
+ * without an `id` cannot be merged or overridden).
+ */
+function readCatalogFile(file: string): ModelCatalogFile {
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (error) {
+    throw new Error(`could not read the model catalog "${file}": ${reason(error)}`);
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`the model catalog "${file}" is not valid JSON: ${reason(error)}`);
+  }
+
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error(`the model catalog "${file}" must be a JSON object with a "models" array`);
+  }
+  const document = parsed as ModelCatalogFile;
+  if (document.models !== undefined && !Array.isArray(document.models)) {
+    throw new Error(`the model catalog "${file}" must have a "models" array`);
+  }
+  for (const [index, entry] of (document.models ?? []).entries()) {
+    if (typeof entry !== "object" || entry === null || typeof entry.id !== "string" || !entry.id) {
+      throw new Error(`the model catalog "${file}": entry ${index} needs a non-empty string "id"`);
+    }
+  }
+  return document;
+}
+
 export function loadCatalog(
   options: { file?: string; env?: NodeJS.ProcessEnv; discovered?: ModelIntegration[] } = {},
 ): ModelCatalog {
@@ -155,7 +204,7 @@ export function loadCatalog(
   let defaultId: string | undefined;
 
   if (file) {
-    const parsed = JSON.parse(readFileSync(file, "utf8")) as ModelCatalogFile;
+    const parsed = readCatalogFile(file);
     for (const entry of parsed.models ?? []) {
       const index = integrations.findIndex((integration) => integration.id === entry.id);
       if (index >= 0) integrations[index] = { ...integrations[index], ...entry };
