@@ -83,6 +83,38 @@ describe("the conversation file", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  it("rejects a tool result that is not correlated with a call", () => {
+    // Every provider matches a tool result to an assistant call by id; the provider mapping sends
+    // `toolCallId: ""` when the entry has none, so a hand-edited file was accepted and then
+    // rejected by the API on every run.
+    const root = dir();
+    const path = join(root, "history.json");
+    const call = { id: "c1", name: "search", input: { q: "x" } };
+    const cases: unknown[] = [
+      [
+        { role: "user", content: "go" },
+        { role: "assistant", content: "", toolCalls: [call] },
+        { role: "tool", content: "found" },
+      ],
+      [
+        { role: "user", content: "go" },
+        { role: "assistant", content: "", toolCalls: [{ ...call, id: "" }] },
+        { role: "tool", content: "found", toolCallId: "" },
+      ],
+      [
+        { role: "user", content: "go" },
+        { role: "assistant", content: "", toolCalls: [{ ...call, name: "" }] },
+        { role: "tool", content: "found", toolCallId: "c1" },
+      ],
+    ];
+
+    for (const payload of cases) {
+      writeFileSync(path, JSON.stringify(payload));
+      expect(loadHistory(path), JSON.stringify(payload)).toBeUndefined();
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+
   it("does not fail a run when the file cannot be written", () => {
     // A read-only or vanished path is a missed convenience, not a failed turn.
     expect(() =>

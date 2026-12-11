@@ -29,11 +29,24 @@ function isMessage(value: unknown): value is ChatMessage {
     for (const call of message.toolCalls) {
       if (call === null || typeof call !== "object" || Array.isArray(call)) return false;
       const { id, name } = call as Record<string, unknown>;
-      if (typeof id !== "string" || typeof name !== "string") return false;
+      // An empty id is not a correlation: the provider sends `toolCallId: ""` for the result,
+      // which answers no assistant call.
+      if (typeof id !== "string" || id === "" || typeof name !== "string" || name === "") {
+        return false;
+      }
     }
   }
   for (const field of ["toolCallId", "name"] as const) {
     if (message[field] !== undefined && typeof message[field] !== "string") return false;
+  }
+  // A tool result is correlated by id; without one the provider is sent `toolCallId: ""`, which
+  // matches no assistant call, so every request built from this file is rejected. That is a
+  // malformed entry, not a usable turn: reject the file as "no history" like the rest.
+  if (
+    message.role === "tool" &&
+    (typeof message.toolCallId !== "string" || message.toolCallId === "")
+  ) {
+    return false;
   }
   if (message.isError !== undefined && typeof message.isError !== "boolean") return false;
   return true;
