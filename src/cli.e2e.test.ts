@@ -971,6 +971,49 @@ describe("cli, end to end and offline", () => {
     expect(run.stdout).toContain("(no decoding telemetry yet)");
   }, 30_000);
 
+  it("lists the model catalog in /models, with the default marked", async () => {
+    // `models: () => catalog.describe()`: one line per integration, the default flagged, and
+    // the provider/model each id resolves to. The `/models` command had no test.
+    model = new StubModelServer({ respond: () => ({ text: "hello" }) });
+    const baseUrl = await model.start();
+    const run = await runReplCli(
+      [
+        "--server",
+        serverSpec(),
+        "--base-url",
+        baseUrl,
+        "--api-key",
+        "test-key",
+        "--no-ollama",
+        "--db",
+        ":memory:",
+        "--max-steps",
+        "1",
+        "--session",
+        "cli-e2e-repl-models",
+      ],
+      [
+        { after: "you> ", send: "/models\n" },
+        { after: "you> ", send: "/exit\n" },
+      ],
+      {} as Record<string, string>,
+    );
+
+    expect(run.code, run.stderr).toBe(0);
+    // The stub-backed local integration is the default, and the line names its provider and
+    // model — the identity a `--model` pin would use. The REPL prompt prefixes the first
+    // output line (`you> ` + the two-space indent), so the shape check is on the content.
+    expect(run.stdout).toContain("local (default) — openai-compatible/");
+    const rows = run.stdout
+      .split("\n")
+      .filter((entry) => entry.includes(" — ") && entry.includes("openai-compatible/"));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const line of rows) {
+      // `  <id>[ (default)] — <provider>/<model>…`: the marker is optional, the identity is not.
+      expect(line).toMatch(/(^|you> ) {2}\S+( \(default\))? — \S+\/\S+/);
+    }
+  }, 30_000);
+
   it("persists the conversation with --history and restores it on the next run", async () => {
     // Help: "`--history <file>` Persist/restore the conversation (JSON)". The restore path
     // had no test, so a REPL that dropped it would lose every session silently.
