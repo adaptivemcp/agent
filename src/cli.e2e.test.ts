@@ -1536,6 +1536,31 @@ describe("cli, end to end and offline", () => {
     expect(plain.stdout).not.toContain("decisions=");
   }, 30_000);
 
+  it("rejects an unknown --system1-backend tier as a usage error, before any catalog", async () => {
+    // `System1TierError` is a usage error (exit 2), resolved before the model catalog or any
+    // toolset exists — a typo must not surface as "no model made a decision", and it must be
+    // the same error with or without a key configured.
+    for (const tier of ["anthropic", ""]) {
+      const run = await runCli([
+        "--system1",
+        "--system1-backend",
+        tier,
+        "--prompt",
+        "hi",
+        "--no-ollama",
+      ]);
+      expect(run.code, tier).toBe(2);
+      expect(run.stdout + run.stderr, tier).toContain(
+        `--system1-backend expects ollama|openai, got "${tier}"`,
+      );
+    }
+
+    // The same refusal without a catalog key: the selector is resolved first on purpose.
+    const noKey = await runCli(["--system1", "--system1-backend", "anthropic", "--no-ollama"]);
+    expect(noKey.code).toBe(2);
+    expect(noKey.stdout + noKey.stderr).not.toContain("no available models");
+  }, 30_000);
+
   it("fails over along --system1-backend ollama,openai and rejects a third tier", async () => {
     // `parseTierList`: "at most two tiers (one fallback per decision call)". The REPL's
     // `/decision` is where the attribution is visible: `backend <id> (fell back from <id>)`.
