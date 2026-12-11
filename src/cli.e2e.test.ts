@@ -3054,6 +3054,11 @@ describe("cli, end to end and offline", () => {
         args: ["--config", zeroSteps],
         message: '"maxSteps" expects a positive whole number of steps, got "0"',
       },
+      {
+        label: "--router-min-invocations abc",
+        args: ["--router-min-invocations", "abc"],
+        message: '--router-min-invocations expects a whole number >= 0, got "abc"',
+      },
     ] as const;
 
     for (const { label, args, message } of cases) {

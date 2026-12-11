@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { load as parseYaml } from "js-yaml";
-import { stepBudget, type CliArgs, type System1Tier } from "./cli-args.js";
+import { stepBudget, wholeCount, type CliArgs, type System1Tier } from "./cli-args.js";
 import { ORCHESTRATION_MODES, isOrchestrationMode } from "./modes.js";
 
 /**
@@ -135,9 +135,12 @@ export function loadAgentConfig(path: string): Partial<CliArgs> {
     if (value === undefined) continue;
     if (typeof value !== "number" || !Number.isFinite(value))
       throw new Error(`config "${path}": "${key}" must be a number`);
-    // A step budget of 0 is a run with no model call; the flag rejects it, so must this.
+    // The same floors the flags use: a step budget of 0 is a run with no model call, and a
+    // router threshold below zero (or a fraction) is not a count.
     (out as Record<string, unknown>)[key] =
-      key === "maxSteps" ? stepBudget(`config "${path}": "maxSteps"`, value) : value;
+      key === "maxSteps"
+        ? stepBudget(`config "${path}": "maxSteps"`, value)
+        : wholeCount(`config "${path}": "routerMinInvocations"`, value, 0);
   }
   for (const key of BOOLEAN_KEYS) {
     const value = doc[key];

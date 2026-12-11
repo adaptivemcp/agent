@@ -65,7 +65,9 @@ describe("loadAgentConfig", () => {
     expect(
       loadAgentConfig(write("u2.yaml", "skillsUntrusted:\n  - a\n  - b")).skillsUntrusted,
     ).toEqual(["a", "b"]);
-    expect(() => loadAgentConfig(write("u3.yaml", "skillsUntrusted: 5"))).toThrow(/skillsUntrusted/);
+    expect(() => loadAgentConfig(write("u3.yaml", "skillsUntrusted: 5"))).toThrow(
+      /skillsUntrusted/,
+    );
   });
 
   it("treats an empty file as no options", () => {
@@ -105,6 +107,17 @@ describe("loadAgentConfig", () => {
     expect(() => loadAgentConfig(write("t.yaml", "planInterval: 0"))).toThrow(/whole number/);
     expect(() => loadAgentConfig(write("t.yaml", "planInterval: soon"))).toThrow(/whole number/);
     expect(() => loadAgentConfig(write("t.yaml", "servers: 5"))).toThrow(/servers/);
+  });
+
+  it("applies the same floor to routerMinInvocations", () => {
+    // A negative or fractional threshold is not a count; NaN was worse — it bypassed the
+    // router's evidence guard entirely.
+    expect(() => loadAgentConfig(write("t.yaml", "routerMinInvocations: -1"))).toThrow(
+      /routerMinInvocations/,
+    );
+    expect(loadAgentConfig(write("t.yaml", "routerMinInvocations: 0")).routerMinInvocations).toBe(
+      0,
+    );
   });
 
   it("rejects a non-mapping document", () => {

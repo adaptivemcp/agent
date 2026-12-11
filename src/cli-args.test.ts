@@ -586,6 +586,21 @@ describe("HELP_TEXT", () => {
   });
 });
 
+describe("numeric flags", () => {
+  it("rejects a router threshold that is not a whole count", () => {
+    // `Number("abc")` is NaN, and the router's guard is `invocations < minInvocations` — with
+    // NaN that is false, so adaptive routing engaged with no evidence at all.
+    for (const bad of ["abc", "-5", "2.5", ""]) {
+      expect(() => parseArgs(["--router-min-invocations", bad]), bad).toThrow(
+        /--router-min-invocations expects a whole number >= 0/,
+      );
+    }
+    // Zero is a deliberate "trust the first observation".
+    expect(parseArgs(["--router-min-invocations", "0"]).routerMinInvocations).toBe(0);
+    expect(parseArgs(["--router-min-invocations", "10"]).routerMinInvocations).toBe(10);
+  });
+});
+
 describe("printHelp", () => {
   it("writes the help text to stdout", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);

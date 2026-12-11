@@ -191,6 +191,25 @@ const DEFAULT_ARGS: CliArgs = {
  * defaults, so a config file can be merged underneath the flags (flags win).
  */
 /**
+ * A whole count from a flag or a config file, with a documented floor.
+ *
+ * `--router-min-invocations abc` used to become `NaN`, and the router's guard is
+ * `if (record.stats.invocations < this.minInvocations) return;` — with `NaN` that comparison is
+ * false, so the guard never fired and adaptive routing engaged with no evidence at all.
+ * A negative threshold did the same; a fractional one is not a count.
+ */
+export function wholeCount(label: string, value: unknown, minimum: number): number {
+  const text = typeof value === "string" ? value.trim() : "";
+  const parsed = typeof value === "string" ? (text === "" ? Number.NaN : Number(text)) : value;
+  if (typeof parsed !== "number" || !Number.isInteger(parsed) || parsed < minimum) {
+    throw new Error(
+      `${label} expects a whole number >= ${minimum}, got "${value === undefined ? "" : String(value)}"`,
+    );
+  }
+  return parsed;
+}
+
+/**
  * A step budget: a whole number of at least one.
  *
  * Zero is the reason this exists. `for (step = 0; step < maxSteps; step++)` with `0` (or a
@@ -306,7 +325,7 @@ export function parseFlags(argv: string[]): Partial<CliArgs> {
         args.maxSteps = stepBudget("--max-steps", next());
         break;
       case "--router-min-invocations":
-        args.routerMinInvocations = Number(next());
+        args.routerMinInvocations = wholeCount("--router-min-invocations", next(), 0);
         break;
       case "--session":
         args.session = next();
