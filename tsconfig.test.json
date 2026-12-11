@@ -2,6 +2,9 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": true,
+    // `scripts/` is run by node directly (type stripping), so a local import names the file
+    // that exists there (`./release-notes.ts`); `src/` is compiled and keeps `.js`.
+    "allowImportingTsExtensions": true,
     "rootDir": ".",
     "declaration": false,
     "declarationMap": false,

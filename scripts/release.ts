@@ -19,6 +19,7 @@
  *   node scripts/release.ts prepare --version 0.3.0
  *   node scripts/release.ts publish [--otp <CODE>] [--dry-run] [--no-github]
  *   node scripts/release.ts publish [--skip-verify]
+ *   node scripts/release.ts notes --version 0.5.2 [--write FILE]
  *
  * `prepare` refuses to start on a dirty tree. `publish` refuses if anything but
  * `package.json` has changed since, so a release cannot ship half of something
@@ -39,6 +40,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { releaseNotes } from "./release-notes.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const PACKAGE = "@adaptivemcp/agent";
@@ -186,55 +189,28 @@ function changedFiles(): string[] {
   return [...new Set(names)];
 }
 
-/** The tag this release is measured against: the last version tag reachable from HEAD. */
-function previousTag(): string | undefined {
+/**
+ * The tag this release is measured against: the last version tag reachable from HEAD.
+ *
+ * `exclude` matters for the tag-triggered flow: the workflow runs *at* the tag, so plain
+ * `git describe` would return that tag and the range would be empty. Passing the release tag
+ * as the exclusion finds the release before it.
+ */
+function previousTag(exclude?: string): string | undefined {
+  const args = ["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"];
+  if (exclude) args.push("--exclude", exclude);
   try {
-    return output("git", ["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"]);
+    return output("git", args);
   } catch {
     return undefined;
   }
 }
 
-/**
- * Release notes, derived from the commits since the last tag — grouped by
- * conventional-commit type, so nobody has to write them by hand and they cannot
- * drift from what actually shipped.
- */
-function releaseNotes(previous: string | undefined, version: string): string {
+/** The release notes for `version`, from the commits since `previous`. */
+function notesFor(previous: string | undefined, version: string): string {
   const range = previous ? `${previous}..HEAD` : "HEAD";
-  const subjects = output("git", ["log", "--no-merges", "--pretty=format:%s", range])
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .filter((line) => !/^release:/i.test(line))
-    .reverse();
-
-  const features: string[] = [];
-  const fixes: string[] = [];
-  const other: string[] = [];
-  for (const subject of subjects) {
-    const match = /^(feat|fix|docs|test|chore|refactor|perf|build|ci)(\([^)]*\))?!?:\s*(.+)$/.exec(
-      subject,
-    );
-    if (!match) {
-      other.push(subject);
-      continue;
-    }
-    const [, type, , text = ""] = match;
-    const line = text.charAt(0).toUpperCase() + text.slice(1);
-    if (type === "feat") features.push(line);
-    else if (type === "fix") fixes.push(line);
-    else other.push(line);
-  }
-
-  const sections: string[] = [`${PACKAGE} ${version}`, ""];
-  if (features.length > 0) sections.push("Features", ...features.map((line) => `- ${line}`), "");
-  if (fixes.length > 0) sections.push("Fixes", ...fixes.map((line) => `- ${line}`), "");
-  if (other.length > 0) sections.push("Other", ...other.map((line) => `- ${line}`), "");
-  if (previous) {
-    sections.push(`Full diff: https://github.com/${REPO}/compare/${previous}...v${version}`);
-  }
-  return `${sections.join("\n").trimEnd()}\n`;
+  const subjects = output("git", ["log", "--no-merges", "--pretty=format:%s", range]).split("\n");
+  return releaseNotes({ version, previous, subjects, packageName: PACKAGE, repo: REPO });
 }
 
 function readState(): ReleaseState {
@@ -262,7 +238,7 @@ async function prepare(bump: Bump | undefined, explicit: string | undefined, dry
   }
 
   const previous = previousTag();
-  const notes = releaseNotes(previous, next);
+  const notes = notesFor(previous, next);
   console.log(`\n[release] notes for ${next} (${previous ?? "first release"}..HEAD):\n`);
   console.log(notes);
 
@@ -394,6 +370,20 @@ async function main(): Promise<void> {
     await prepare(bump, explicit, dryRun);
     return;
   }
+  if (mode === "notes") {
+    if (!explicit) fail("notes needs a version: node scripts/release.ts notes --version 0.5.2");
+    const writeIndex = args.indexOf("--write");
+    const target = writeIndex >= 0 ? args[writeIndex + 1] : undefined;
+    if (writeIndex >= 0 && !target) fail("--write needs a path");
+    const notes = notesFor(previousTag(`v${explicit}`), explicit);
+    if (target) {
+      writeFileSync(target, notes);
+      console.log(`[release] wrote ${target}`);
+    } else {
+      process.stdout.write(notes);
+    }
+    return;
+  }
   if (mode === "publish") {
     if (bump || explicit)
       fail("`publish` takes no version argument; versions are chosen by `prepare`");
@@ -403,7 +393,8 @@ async function main(): Promise<void> {
   fail(
     "usage:\n" +
       "  node scripts/release.ts prepare patch|minor|major [--dry-run]\n" +
-      "  node scripts/release.ts publish [--otp <CODE>] [--dry-run] [--no-github] [--skip-verify]",
+      "  node scripts/release.ts publish [--otp <CODE>] [--dry-run] [--no-github] [--skip-verify]\n" +
+      "  node scripts/release.ts notes --version X.Y.Z [--write FILE]",
   );
 }
 

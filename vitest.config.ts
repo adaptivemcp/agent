@@ -14,7 +14,9 @@ export default defineConfig({
     },
   },
   test: {
-    include: ["src/**/*.test.ts"],
+    // `scripts/` is release tooling, not product code: it is tested but kept out of the
+    // coverage thresholds above, which measure the library core and adapters.
+    include: ["src/**/*.test.ts", "scripts/**/*.test.ts"],
     environment: "node",
     reporters: ["dot"],
     coverage: {

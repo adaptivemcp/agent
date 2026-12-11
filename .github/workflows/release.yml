@@ -23,7 +23,7 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write # the GitHub Release on the tag
       id-token: write # npm exchanges this OIDC token for an upload credential
     steps:
       - uses: actions/checkout@v4
@@ -65,3 +65,15 @@ jobs:
           done
           echo "@adaptivemcp/agent@$version is not visible on the registry after 300s" >&2
           exit 1
+      - name: Release notes
+        # The same generator the local `prepare`/`publish` flow uses, so the tag message, the
+        # Release body and `.release/notes-*.md` cannot describe a release differently. The
+        # current tag is excluded from the range because the job runs *at* it.
+        run: node scripts/release.ts notes --version "${GITHUB_REF_NAME#v}" --write "$RUNNER_TEMP/notes.md"
+      - name: GitHub Release
+        # Metadata, not the release: the tag is pushed and the package is published by now, so
+        # a failure here is reported without turning a successful release red.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --title "@adaptivemcp/agent ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"

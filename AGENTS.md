@@ -46,11 +46,14 @@ pnpm skills:scan                # scan skills for known-malicious patterns; reco
 **Releasing from a tag needs no credential at all.**
 `.github/workflows/release.yml` runs on a pushed `v*` tag: it checks that the tag is the
 `package.json` version, builds, and publishes through npm **trusted publishing** (GitHub
-OIDC), then polls until the registry serves the version. Nothing else runs there — every
-gate stays local (`pnpm ci`). `package.json` must carry the matching `repository.url`, and
+OIDC), polls until the registry serves the version, then writes the release notes and opens
+the GitHub Release — the same generator the local flow uses (`scripts/release-notes.ts`), so
+the two paths cannot describe a release differently. Nothing else runs there — every gate
+stays local (`pnpm ci`). `package.json` must carry the matching `repository.url`, and
 the trusted publisher on npmjs.com must name owner `adaptivemcp`, repository `agent`,
 workflow `release.yml`, with `npm publish` allowed. To cut one: bump the version, commit,
-tag `vX.Y.Z` on that commit, push the tag.
+tag `vX.Y.Z` on that commit, push the tag. To preview what a version's notes would say:
+`node scripts/release.ts notes --version X.Y.Z`.
 
 **Locally, releasing is two phases, because they need different things.**
 `pnpm release:prepare <patch|minor|major>` is the slow, OTP-free half: it refuses
