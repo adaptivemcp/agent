@@ -46,6 +46,20 @@ async function fail(ts: Toolset, name: string, input: unknown = {}): Promise<str
   return result.error ?? "";
 }
 
+/**
+ * The real store with one method removed, as a host store that implements the write path but not
+ * a read might be. `getTask`/`getTasks` are optional on `Store`.
+ */
+function without(store: MemoryStore, method: "getTask" | "getTasks"): Store {
+  return new Proxy(store as unknown as Store, {
+    get(target, property, receiver) {
+      if (property === method) return undefined;
+      const value = Reflect.get(target, property, receiver);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
 interface CreateOut {
   task: TaskView;
   unknownDependencies?: string[];
@@ -186,6 +200,38 @@ describe("task list tools", () => {
     expect(foreign.error).toContain("no task t1 in this session");
     expect(store.getTask?.("t1")?.status).toBe("pending");
     expect(store.getTask?.("t1")?.title).toBe("A only");
+  });
+
+  it("refuses to work on a store that cannot scope tasks across sessions", async () => {
+    // Creating needs the store-wide id check and the list; updating needs the per-id ownership
+    // read. Without `getTask` both sessions were handed `t1` (the second `INSERT OR REPLACE`
+    // erased the first session's task) and an update moved a task it did not own.
+    const real = newStore();
+    const scoped = without(real, "getTask");
+    const a = toolset(scoped, "session-a");
+    const b = toolset(scoped, "session-b");
+
+    expect(await fail(a, CREATE_TASK_TOOL, { title: "A work" })).toContain("no getTask");
+    expect(await fail(b, CREATE_TASK_TOOL, { title: "B work" })).toContain("no getTask");
+    expect(real.getTasks?.("session-a")).toEqual([]);
+
+    real.recordTask({
+      id: "t1",
+      sessionId: "session-a",
+      kind: "task",
+      title: "A work",
+      status: "pending",
+      dependencies: [],
+      createdAt: new Date().toISOString(),
+    });
+    expect(await fail(b, UPDATE_TASK_TOOL, { id: "t1", status: "cancelled" })).toContain(
+      "no getTask",
+    );
+    expect(real.getTask?.("t1")?.status).toBe("pending");
+
+    // A store that cannot list tasks cannot create a well-formed one either.
+    const unlistable = toolset(without(real, "getTasks"), "session-a");
+    expect(await fail(unlistable, CREATE_TASK_TOOL, { title: "A work" })).toContain("no getTasks");
   });
 
   it("keeps what can start now behind what it depends on", async () => {

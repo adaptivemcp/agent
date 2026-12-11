@@ -182,7 +182,9 @@ do nothing at all in the REPL.)
   the shared state that makes multi-step orchestration legible
   (`docs/archetypes/orchestrator-agent.md`). Ids are unique across the sessions
   sharing a store (a second session's plan does not overwrite the first's), and an
-  update only touches the calling session's tasks.
+  update only touches the calling session's tasks. Both guarantees are reads — a
+  store that keeps tasks but cannot list them or read one by id is refused with the
+  missing method named, rather than silently sharing ids across sessions.
 - **Orchestration modes.** `--mode <name>` names the coordination pattern instead
   of leaving it to the model, and implies the tools it needs. `coordinate` (a
   supervisor: delegate the independent parts, then synthesise one answer), `route`

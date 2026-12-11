@@ -279,6 +279,11 @@ export function tasksToolset(options: TasksOptions): Toolset {
     const store = openStore();
     if (!store) return noStore();
     if (!store.recordTask) return missing("recordTask");
+    // Creating needs both reads: `getTasks` for the list (cap, dependency ids) and `getTask` for
+    // the store-wide id check. A store with only the write gave every session `t1`, and the
+    // second `INSERT OR REPLACE` erased the first session's task.
+    if (!store.getTasks) return missing("getTasks");
+    if (!store.getTask) return missing("getTask");
 
     const existing = tasksOf(store);
     if (existing.length >= MAX_TASKS) {
@@ -359,11 +364,14 @@ export function tasksToolset(options: TasksOptions): Toolset {
     const store = openStore();
     if (!store) return noStore();
     if (!store.updateTask) return missing("updateTask");
+    // The ownership check is the per-id read: without it the foreign-task refusal below was
+    // skipped entirely and an id from another session was moved.
+    if (!store.getTask) return missing("getTask");
 
     // The store looks a task up by bare id, and ids are unique per *store*, not per
     // session: refuse another session's task rather than moving it. Check-then-act is
     // safe here — both store calls are synchronous.
-    const existing = store.getTask?.(parsed.id);
+    const existing = store.getTask(parsed.id);
     if (existing && existing.sessionId !== session) {
       const ids = tasksOf(store).map((task) => task.id);
       return {
