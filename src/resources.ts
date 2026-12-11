@@ -20,6 +20,17 @@ import type { ToolSpec } from "./types.js";
 /** Cap on what one read returns, so a huge resource cannot flood a context. */
 const MAX_OUTPUT_CHARS = 24_000;
 
+/**
+ * Bounds on the prompt-side index. It is part of every system prompt and its content is chosen
+ * by the servers: 5000 listed resources rendered 183 kB (5002 lines), and one resource with a
+ * 100 kB name rendered 200 kB on a single line. Neither has a place in a prompt that the person
+ * did not ask for.
+ */
+const MAX_INDEX_LINES = 200;
+const MAX_INDEX_CHARS = 12_000;
+/** A label or URI in the index, clipped so one resource cannot fill the line. */
+const MAX_INDEX_LINE_CHARS = 300;
+
 export const RESOURCES_SERVER = "resources";
 export const READ_RESOURCE_TOOL = "read_resource";
 
@@ -66,6 +77,11 @@ function oneLine(text: string): string {
   return text.replace(/[\s\u0085]+/g, " ").trim();
 }
 
+/** One index field, clipped: a single resource cannot fill the line by itself. */
+function clip(text: string): string {
+  return text.length > MAX_INDEX_LINE_CHARS ? `${text.slice(0, MAX_INDEX_LINE_CHARS - 1)}…` : text;
+}
+
 /** The prompt-side index: one line per resource, plus how to read one. */
 export function resourcesPrompt(
   resources: ContextResource[],
@@ -76,18 +92,30 @@ export function resourcesPrompt(
   // read path resolves it to the first owner — so it is named once, with that owner's label.
   const seen = new Set<string>();
   const lines: string[] = [];
+  let chars = 0;
+  let omitted = 0;
   for (const resource of resources) {
     if (seen.has(resource.uri)) continue;
     seen.add(resource.uri);
-    const uri = oneLine(resource.uri);
+    const uri = clip(oneLine(resource.uri));
     // `??` kept an empty name, which rendered a line with no label (`- : file:///a.md`); a blank
     // name is no name, so the URI is the label, like a resource that never had one.
-    const label = oneLine(resource.name ?? "") || uri;
-    lines.push(`- ${label}: ${uri}`);
+    const label = clip(oneLine(resource.name ?? "")) || uri;
+    const line = `- ${label}: ${uri}`;
+    // Past either bound the resource is still counted, so the index can say how many it left out
+    // rather than pretending the server listed only what fits.
+    if (lines.length >= MAX_INDEX_LINES || chars + line.length > MAX_INDEX_CHARS) {
+      omitted += 1;
+      continue;
+    }
+    lines.push(line);
+    chars += line.length;
   }
+  const more = omitted > 0 ? [`… and ${omitted} more not shown (the index is bounded)`] : [];
   return [
     "Resources — documents the servers expose; read one before relying on it:",
     ...lines,
+    ...more,
     `Read one with ${toolName} {"uri": "<uri>"}; "offset"/"limit" (characters) read part of it.`,
   ].join("\n");
 }

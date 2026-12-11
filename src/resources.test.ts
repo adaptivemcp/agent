@@ -91,6 +91,34 @@ describe("resources", () => {
     expect(prompt).not.toContain("- :");
   });
 
+  it("bounds the index and says how much it left out", () => {
+    // A server picks the list: 5000 resources rendered 183 kB / 5002 lines of system prompt.
+    const many = Array.from({ length: 250 }, (_, i) => ({
+      uri: `file:///doc-${i}.md`,
+      name: `document ${i}`,
+      serverName: "srv",
+    }));
+
+    const prompt = resourcesPrompt(many);
+    const lines = prompt.split("\n");
+
+    // Header + 200 indexed resources + the omission line + the reading hint.
+    expect(lines).toHaveLength(203);
+    expect(lines[201]).toBe("… and 50 more not shown (the index is bounded)");
+    expect(prompt.length).toBeLessThan(12_500);
+  });
+
+  it("clips one resource that would fill the line by itself", () => {
+    const prompt = resourcesPrompt([
+      { uri: `file:///${"a".repeat(100_000)}`, name: "x".repeat(100_000), serverName: "srv" },
+    ]);
+    const lines = prompt.split("\n");
+
+    expect(lines).toHaveLength(3);
+    expect(prompt.length).toBeLessThan(2_000);
+    expect(lines[1]).toMatch(/^- x+…: file:\/\/\/a+…$/);
+  });
+
   it("keeps a server-supplied name on one line", () => {
     // The index is one line per resource. A newline in a name put the rest of it on its own
     // prompt line, where it reads like a line the host wrote.

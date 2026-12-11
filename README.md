@@ -128,7 +128,9 @@ do nothing at all in the REPL.)
 - **Resources.** MCP resources the servers list are indexed in the prompt by name and
   URI, and read on demand with `resources_read_resource` (`offset`/`limit` read part
   of one). Only a URI a server actually listed can be read; the read is an ordinary
-  tool call, so the gate and telemetry apply.
+  tool call, so the gate and telemetry apply. The index is bounded (200 lines, ~12k
+  characters, each label clipped): a server that lists thousands of resources gets
+  `… and N more not shown` instead of the whole list in the system prompt.
 - **Learned context.** Before each turn the agent injects a compact summary of
   observed tool reliability/insights into the system prompt (progressive
   disclosure of evaluation output); `--no-context` disables it.
