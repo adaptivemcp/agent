@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Local CI. GitHub Actions is deliberately not used for this repository: the gates run on
-# the machine that holds the checkout, so there is no hosted runner to configure or bill.
+# Local gates. GitHub Actions runs only `.github/workflows/release.yml` — a pushed `v*` tag
+# publishes through npm trusted publishing, which is not a gate. The gates run on the machine
+# that holds the checkout, so there is no hosted runner to configure or bill.
 #
 #   pnpm ci                      # verify: install, lint, typecheck, build, test, coverage
 #   pnpm ci --conformance        # the official client harness, every scenario

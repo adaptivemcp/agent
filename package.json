@@ -4,6 +4,10 @@
   "description": "The Adaptive MCP agent: an MCP-native agent host that closes the adaptation loop by owning both the LLM completion and the MCP execution.",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adaptivemcp/agent.git"
+  },
   "publishConfig": {
     "access": "public"
   },

@@ -43,13 +43,22 @@ pnpm release:publish --otp CODE # release, phase 2: publish + commit + tag + not
 pnpm skills:scan                # scan skills for known-malicious patterns; record the verdicts
 ```
 
-**Releasing is two phases, because they need different things.**
+**Releasing from a tag needs no credential at all.**
+`.github/workflows/release.yml` runs on a pushed `v*` tag: it checks that the tag is the
+`package.json` version, builds, and publishes through npm **trusted publishing** (GitHub
+OIDC), then polls until the registry serves the version. Nothing else runs there — every
+gate stays local (`pnpm ci`). `package.json` must carry the matching `repository.url`, and
+the trusted publisher on npmjs.com must name owner `adaptivemcp`, repository `agent`,
+workflow `release.yml`, with `npm publish` allowed. To cut one: bump the version, commit,
+tag `vX.Y.Z` on that commit, push the tag.
+
+**Locally, releasing is two phases, because they need different things.**
 `pnpm release:prepare <patch|minor|major>` is the slow, OTP-free half: it refuses
 a dirty tree, refuses a version already on the registry, derives the release notes
 from the commits since the last tag, runs the gates, builds, bumps `package.json`,
 and stores the pending release in `.release/state.json`.
-`pnpm release:publish --otp <CODE>` is the fast half and the **only** step that
-needs the second factor — so the code cannot expire while tests run. It publishes,
+`pnpm release:publish --otp <CODE>` is the fast half and the **only** step in this
+local flow that needs the second factor — so the code cannot expire while tests run. It publishes,
 commits the bump, tags with those notes (`git tag -F`, so `tag.gpgSign` cannot
 open an editor), and opens a GitHub Release. Nobody writes release prose by hand,
 and `publish` refuses a tree that changed beyond `package.json`. It also waits for
