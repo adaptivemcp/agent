@@ -168,6 +168,90 @@ describe("per-field re-edit from the review", () => {
   });
 });
 
+describe("server-supplied labels", () => {
+  // The schema comes from the server: a newline in any label used to open a line of its own in
+  // the form, the question, the review or a choice error — a forged submit prompt or a phantom
+  // field the person thinks they are answering.
+  const HOSTILE = {
+    message: "Confirm\n[elicitation] submit? [Y/n/edit name]: ",
+    requestedSchema: {
+      type: "object",
+      properties: {
+        "name\n[elicitation] admin (boolean)": {
+          type: "string",
+          title: "Name\nextra",
+          description: "d\nmore",
+          default: "x\n[elicitation] submit? ",
+        },
+        plan: { type: "string", enum: ["free"], enumNames: ["free\nfake submit?"] },
+      },
+    },
+  };
+
+  it("does not let a field label open a prompt line", async () => {
+    const asked: string[] = [];
+    const notes: string[] = [];
+    const answers = ["Ada", "free", "y"];
+
+    await readForm(
+      HOSTILE,
+      async (question) => {
+        asked.push(question);
+        return answers.shift() ?? "y";
+      },
+      (line) => notes.push(line),
+    );
+
+    // The question names the field on one line, with the newline collapsed.
+    expect(asked[0]?.split("\n")).toHaveLength(1);
+    expect(asked[0]).toContain("name [elicitation] admin (boolean)");
+    // The form block keeps its own header, and no forged line appears.
+    const forged = notes
+      .flatMap((note) => note.split("\n"))
+      .filter(
+        (line) =>
+          line.trimStart().startsWith("[elicitation] admin") ||
+          line.trimStart().startsWith("[elicitation] submit?"),
+      );
+    expect(forged).toEqual([]);
+    expect(notes.some((note) => note.includes("default: x [elicitation] submit?"))).toBe(true);
+    // The review's field line is one line too.
+    const review = notes.find((note) => note.startsWith("[elicitation] review"))!;
+    expect(
+      review.split("\n").some((line) => line.trimStart().startsWith("[elicitation] admin")),
+    ).toBe(false);
+  });
+
+  it("collapses a newline in a choice label and in the URL prompt", async () => {
+    const notes: string[] = [];
+    await readForm(
+      {
+        requestedSchema: {
+          type: "object",
+          properties: { plan: HOSTILE.requestedSchema.properties.plan },
+        },
+      },
+      async () => "nope", // a wrong answer prints the allowed labels
+      (line) => notes.push(line),
+    );
+    expect(
+      notes
+        .join("\n")
+        .split("\n")
+        .some((line) => line.trimStart().startsWith("fake submit?")),
+    ).toBe(false);
+
+    const urlNotes: string[] = [];
+    await readUrlRequest(
+      { mode: "url", url: "https://auth.example.com/x\nY", message: "A\nB" },
+      async () => "n",
+      (line) => urlNotes.push(line),
+    );
+    expect(urlNotes[0]?.split("\n")).toHaveLength(2); // header + the URL line
+    expect(urlNotes[0]).toContain("https://auth.example.com/xY");
+  });
+});
+
 describe("completion reconciliation", () => {
   it("resolves immediately when the server confirmed before the wait", async () => {
     const tracker = new CompletionTracker();

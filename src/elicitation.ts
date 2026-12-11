@@ -30,6 +30,17 @@ export type ElicitResult =
 /** Asks a question and returns the raw answer; injected so this is testable without a TTY. */
 export type ElicitationAsk = (question: string) => Promise<string>;
 
+/**
+ * Server-supplied labels are text, not prompt structure.
+ *
+ * A field name, title, description, option label or default comes from the server's schema; a
+ * newline in one of them opened a line of its own in the form, the question or the review — a
+ * forged `[elicitation] submit?` or a phantom field the person thinks they are answering.
+ */
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
 interface FieldSchema {
   type?: string;
   title?: string;
@@ -78,7 +89,7 @@ function choices(field: FieldSchema): { value: unknown; label: string }[] {
 
 /** The lines shown to the person before the answers are read. */
 export function renderForm(request: ElicitationRequest): string {
-  const lines = [`[elicitation] ${request.message ?? "The server is asking for input."}`];
+  const lines = [`[elicitation] ${oneLine(request.message ?? "The server is asking for input.")}`];
   const fields = properties(request.requestedSchema);
   const names = Object.keys(fields);
   if (names.length === 0) return lines.join("\n");
@@ -86,15 +97,19 @@ export function renderForm(request: ElicitationRequest): string {
     const field = fields[name] as FieldSchema;
     const type = field.type ?? "string";
     const options = choices(field);
-    const parts = [`  ${name} (${type === "object" || type === "array" ? `${type}, JSON` : type})`];
-    if (field.title) parts.push(`${field.title}.`);
-    if (field.description) parts.push(field.description);
-    if (options.length > 0) parts.push(`one of: ${options.map((o) => o.label).join(", ")}`);
+    const shownType = oneLine(type);
+    const parts = [
+      `  ${oneLine(name)} (${type === "object" || type === "array" ? `${shownType}, JSON` : shownType})`,
+    ];
+    if (field.title) parts.push(`${oneLine(field.title)}.`);
+    if (field.description) parts.push(oneLine(field.description));
+    if (options.length > 0)
+      parts.push(`one of: ${options.map((o) => oneLine(o.label)).join(", ")}`);
     if (type === "object" && field.required?.length) {
-      parts.push(`required keys: ${field.required.join(", ")}`);
+      parts.push(`required keys: ${field.required.map(oneLine).join(", ")}`);
     }
-    if (type === "array" && field.items?.type) parts.push(`items: ${field.items.type}`);
-    if ("default" in field) parts.push(`default: ${String(field.default)}`);
+    if (type === "array" && field.items?.type) parts.push(`items: ${oneLine(field.items.type)}`);
+    if ("default" in field) parts.push(`default: ${oneLine(String(field.default))}`);
     lines.push(parts.join(" "));
   }
   return lines.join("\n");
@@ -116,7 +131,8 @@ export function coerceAnswer(field: FieldSchema, answer: string): unknown {
     const match =
       options.find((option) => String(option.value) === text) ??
       options.find((option) => option.label.toLowerCase() === text.toLowerCase());
-    if (!match) throw new Error(`expected one of ${options.map((o) => o.label).join(", ")}`);
+    if (!match)
+      throw new Error(`expected one of ${options.map((o) => oneLine(o.label)).join(", ")}`);
     return match.value;
   }
   switch (field.type) {
@@ -213,11 +229,12 @@ async function collect(
 ): Promise<Record<string, unknown> | null> {
   const content: Record<string, unknown> = {};
   for (const [name, field] of Object.entries(fields)) {
-    const suffix = "default" in field ? ` [${String(field.default)}]` : "";
+    const label = oneLine(name);
+    const suffix = "default" in field ? ` [${oneLine(String(field.default))}]` : "";
     let answered = false;
     for (let attempt = 0; attempt < 2 && !answered; attempt += 1) {
       const retry = attempt === 0 ? "" : " (again)";
-      const answer = await ask(`  ${name}${suffix}${retry}: `);
+      const answer = await ask(`  ${label}${suffix}${retry}: `);
       try {
         const value = coerceAnswer(field, answer);
         if (value !== undefined) content[name] = value;
@@ -325,7 +342,10 @@ export async function readUrlRequest(
     notify("[elicitation] refusing a non-http(s) URL request");
     return { action: "decline" };
   }
-  notify(`[elicitation] ${request.message ?? "The server needs you to open a URL."}\n  ${url}`);
+  // Display the normalised URL: a newline that the URL parser strips is still in the raw text.
+  notify(
+    `[elicitation] ${oneLine(request.message ?? "The server needs you to open a URL.")}\n  ${new URL(url).href}`,
+  );
   const answer = (await ask("  completed the flow there? [y/N]: ")).trim().toLowerCase();
   if (answer !== "y" && answer !== "yes") return { action: "decline" };
 
@@ -354,7 +374,7 @@ export function renderReview(
   const lines = ["[elicitation] review"];
   for (const name of Object.keys(fields)) {
     const value = name in content ? JSON.stringify(content[name]) : "(omitted)";
-    lines.push(`  ${name}: ${value}`);
+    lines.push(`  ${oneLine(name)}: ${value}`);
   }
   return lines.join("\n");
 }
