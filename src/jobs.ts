@@ -2,7 +2,10 @@ import type { CallResult, Middleware, PlannedCall } from "@adaptivemcp/middlewar
 
 /** Minimal caller the poller uses to reach the server (an injected MCP client). */
 export interface JobCaller {
-  callTool(name: string, input: unknown): Promise<{ ok: boolean; output?: unknown; error?: string }>;
+  callTool(
+    name: string,
+    input: unknown,
+  ): Promise<{ ok: boolean; output?: unknown; error?: string }>;
 }
 
 export interface JobPollingOptions {
@@ -90,12 +93,27 @@ export function jobPollingMiddleware(
     (options.failureStatuses ?? ["failed", "error", "cancelled"]).map((s) => s.toLowerCase()),
   );
   const interval = options.pollIntervalMs ?? 500;
+  // A zero (or negative) interval turns the poll into a request storm: `setTimeout(0)` yields
+  // to the event loop and comes straight back, so a 2-minute `maxWait` issued ~110k status
+  // calls in the reproduction. A poll interval is a duration; refuse anything that is not one.
+  if (!Number.isFinite(interval) || interval <= 0) {
+    throw new RangeError(
+      `pollIntervalMs must be a positive number of milliseconds, got ${String(
+        options.pollIntervalMs,
+      )}`,
+    );
+  }
   const maxWait = options.maxWaitMs ?? 120_000;
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const now = options.now ?? Date.now;
   const statusToolFor = options.statusToolFor ?? (() => options.statusTool ?? "get_job_status");
 
-  const settle = (result: CallResult, call: PlannedCall, handle: JobHandle, output: unknown): void => {
+  const settle = (
+    result: CallResult,
+    call: PlannedCall,
+    handle: JobHandle,
+    output: unknown,
+  ): void => {
     call.output = output;
     if (failures.has(handle.status.toLowerCase())) {
       result.ok = false;

@@ -25,6 +25,26 @@ function scripted(
   };
 }
 
+describe("jobPollingMiddleware options", () => {
+  it("refuses a poll interval that would busy-loop the status tool", () => {
+    // `pollIntervalMs: 0` means `setTimeout(0)`: 46 polls in 50ms in the reproduction, so the
+    // default 120s wait would issue ~110k `get_job_status` calls against the user's server.
+    const caller: JobCaller = {
+      async callTool() {
+        return { ok: true };
+      },
+    };
+    for (const bad of [0, -5, Number.NaN]) {
+      expect(() => jobPollingMiddleware(caller, { pollIntervalMs: bad }), String(bad)).toThrow(
+        /pollIntervalMs must be a positive number of milliseconds/,
+      );
+    }
+    // A real duration is accepted, and the default stays 500ms.
+    expect(() => jobPollingMiddleware(caller, { pollIntervalMs: 1 })).not.toThrow();
+    expect(() => jobPollingMiddleware(caller)).not.toThrow();
+  });
+});
+
 describe("parseJobHandle", () => {
   it("reads a job id and status from an object or JSON text", () => {
     expect(parseJobHandle({ job_id: "j1", status: "running" })).toEqual({
