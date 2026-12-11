@@ -10,6 +10,35 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 import type { ChatMessage } from "./types.js";
 
+const ROLES = new Set(["system", "user", "assistant", "tool"]);
+
+/**
+ * Is this JSON value a message this agent can run with?
+ *
+ * The file is a cache, not a contract: a hand-edited (or foreign) array reached the model as
+ * `[null, 42]` because any non-empty array was accepted. A "malformed file is no history" needs
+ * the entries checked, not only the outer type.
+ */
+function isMessage(value: unknown): value is ChatMessage {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const message = value as Record<string, unknown>;
+  if (typeof message.role !== "string" || !ROLES.has(message.role)) return false;
+  if (typeof message.content !== "string") return false;
+  if (message.toolCalls !== undefined) {
+    if (!Array.isArray(message.toolCalls)) return false;
+    for (const call of message.toolCalls) {
+      if (call === null || typeof call !== "object" || Array.isArray(call)) return false;
+      const { id, name } = call as Record<string, unknown>;
+      if (typeof id !== "string" || typeof name !== "string") return false;
+    }
+  }
+  for (const field of ["toolCallId", "name"] as const) {
+    if (message[field] !== undefined && typeof message[field] !== "string") return false;
+  }
+  if (message.isError !== undefined && typeof message.isError !== "boolean") return false;
+  return true;
+}
+
 /**
  * Load a saved conversation, or `undefined` when there is nothing usable.
  *
@@ -20,7 +49,7 @@ export function loadHistory(path: string): ChatMessage[] | undefined {
   if (!existsSync(path)) return undefined;
   try {
     const saved: unknown = JSON.parse(readFileSync(path, "utf8"));
-    return Array.isArray(saved) && saved.length > 0 ? (saved as ChatMessage[]) : undefined;
+    return Array.isArray(saved) && saved.length > 0 && saved.every(isMessage) ? saved : undefined;
   } catch {
     return undefined;
   }

@@ -224,7 +224,9 @@ do nothing at all in the REPL.)
 - **Compression.** `--compress` routes large tool output through the headroom MCP
   server (`HeadroomMiddleware`); `/retrieve` fetches the original by hash.
 - **Persistence.** `--history <file>` restores and saves the conversation as
-  JSON; `--session <id>` keeps the graph/stats session stable across runs.
+  JSON; a file that is not a conversation (corrupt, or an array of things that are
+  not messages) is ignored, so the run starts fresh instead of handing it to the
+  model. `--session <id>` keeps the graph/stats session stable across runs.
 - **Reporting.** `--report` sends each tool observation back to servers that
   expose the `report_observation` tool (the spec-legal client→server channel).
 - **Server-governed policy.** Each server's `dev.adaptivemcp/tools-metadata`

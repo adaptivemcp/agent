@@ -44,9 +44,50 @@ describe("the conversation file", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  it("treats an array of things that are not messages as no history", () => {
+    // A non-empty array used to be accepted whole and handed to the model (`[null, 42]`), so a
+    // hand-edited or foreign file reached the provider instead of starting fresh.
+    const root = dir();
+    const path = join(root, "history.json");
+    const cases: unknown[] = [
+      [null],
+      [42],
+      [{ role: "wizard", content: "x" }],
+      [{ role: "user" }],
+      [{ role: "user", content: "x", toolCalls: [{}] }],
+      [{ role: "user", content: "x", toolCallId: 7 }],
+    ];
+    for (const payload of cases) {
+      writeFileSync(path, JSON.stringify(payload));
+      expect(loadHistory(path), JSON.stringify(payload)).toBeUndefined();
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("still accepts a conversation with tool calls and results", () => {
+    const root = dir();
+    const path = join(root, "history.json");
+    const conversation: ChatMessage[] = [
+      { role: "user", content: "go" },
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [{ id: "c1", name: "search", input: { q: "x" } }],
+      },
+      { role: "tool", content: "found", toolCallId: "c1", name: "search" },
+      { role: "tool", content: "failed", toolCallId: "c2", name: "write", isError: true },
+    ];
+
+    saveHistory(path, conversation);
+    expect(loadHistory(path)).toEqual(conversation);
+    rmSync(root, { recursive: true, force: true });
+  });
+
   it("does not fail a run when the file cannot be written", () => {
     // A read-only or vanished path is a missed convenience, not a failed turn.
-    expect(() => saveHistory(join(dir(), "no-such-dir", "history.json"), CONVERSATION)).not.toThrow();
+    expect(() =>
+      saveHistory(join(dir(), "no-such-dir", "history.json"), CONVERSATION),
+    ).not.toThrow();
   });
 
   it("keeps a saved system prompt and adds one when the file has none", () => {
