@@ -154,6 +154,9 @@ export function createReplRenderer(options: ReplRendererOptions): ReplRenderer {
   const render = (event: AgentEvent): void => {
     switch (event.type) {
       case "text_delta":
+        // An empty chunk writes nothing, so it cannot change the line state. Marking the line
+        // unterminated made the next block event emit a stray blank line.
+        if (event.text === "") break;
         output.write(event.text);
         lineStart = event.text.endsWith("\n");
         break;

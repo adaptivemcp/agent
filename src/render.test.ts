@@ -168,6 +168,19 @@ describe("createReplRenderer", () => {
     expect(text()).toBe("partial\ndone\n");
   });
 
+  it("does not emit a blank line for an empty text delta", () => {
+    // An empty chunk writes nothing, so it must not mark the line unterminated: the next block
+    // event then added a newline and left a stray blank line in the transcript.
+    const { output, text } = buffer();
+    const { render } = createReplRenderer({ output, color: PLAIN });
+
+    render({ type: "text_delta", text: "done\n", step: 0 });
+    render({ type: "text_delta", text: "", step: 0 });
+    render({ type: "guard", message: "steered", step: 0 });
+
+    expect(text()).toBe("done\n  ⚠ steered\n");
+  });
+
   it("announces the model once per change and re-announces after reset()", () => {
     const { output, text } = buffer();
     const { render, reset } = createReplRenderer({ output, color: PLAIN });
