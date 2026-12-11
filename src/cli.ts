@@ -63,6 +63,7 @@ import { modePrompt, modeTools, tasksStopGuard } from "./modes.js";
 import { PlanningPass, PlanUsage, formatSteps } from "./steps.js";
 import { assembleContext, contextSummary, type ContextSection } from "./context.js";
 import { buildContextCatalog, formatContextCatalog } from "./context-catalog.js";
+import { loadHistory, saveHistory, seedMessages } from "./history.js";
 import { listAllResources, resourcesPrompt, resourcesToolset } from "./resources.js";
 import { renderOneShot, stringify } from "./render.js";
 import type { AgentEvent, ChatMessage, ChatModel, ToolExecutionResult, ToolSpec } from "./types.js";
@@ -869,6 +870,9 @@ async function main(): Promise<void> {
         messages,
         onEvent: oneShotEvents(denials, args.verbose),
       });
+      // A resumed run is still a run of this conversation, so it is saved when the caller
+      // asked for a history file.
+      if (args.history) saveHistory(args.history, result.messages);
       console.log(`
 [agent] stop=${result.stopReason} steps=${result.steps}${planUsage.summary()}${runtime.decisionCallSummary()}${contextSummary(context)}`);
       if (result.stopReason === "suspended") reportPaused(runtime, result.messages);
@@ -935,17 +939,16 @@ async function main(): Promise<void> {
     // but a supervising script has to be able to tell, which is what the
     // documented exit code 4 is for.
     const denials = { count: 0 };
+    // README promises `--history` restores and saves the conversation; it used to be REPL-only,
+    // so a script that reused a file silently lost its context.
+    const system = learned ? `${systemWithServers}\n\n${learned}` : systemWithServers;
+    const seed = seedMessages(args.history ? loadHistory(args.history) : undefined, system);
     const result = await runAgent({
       ...runConfig,
-      messages: [
-        {
-          role: "system",
-          content: learned ? `${systemWithServers}\n\n${learned}` : systemWithServers,
-        },
-        { role: "user", content: args.prompt },
-      ],
+      messages: [...seed, { role: "user", content: args.prompt }],
       onEvent: oneShotEvents(denials, args.verbose),
     });
+    if (args.history) saveHistory(args.history, result.messages);
 
     console.log(
       `\n[agent] stop=${result.stopReason} steps=${result.steps}${planUsage.summary()}${runtime.decisionCallSummary()}${contextSummary(context)}`,

@@ -1,6 +1,6 @@
 import { createInterface } from "node:readline/promises";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { runAgent } from "./agent/loop.js";
+import { loadHistory, saveHistory, seedMessages } from "./history.js";
 import type { RunAgentOptions } from "./agent/loop.js";
 import { createReplRenderer, makeColor, preview } from "./render.js";
 import type { AgentExecutor, ChatMessage } from "./types.js";
@@ -78,25 +78,13 @@ export async function runRepl(options: ReplOptions): Promise<void> {
   const output = options.output ?? process.stdout;
   const color = makeColor(output);
   const baseSystem = options.system ?? DEFAULT_SYSTEM;
-  let messages: ChatMessage[] = [{ role: "system", content: baseSystem }];
-
   // Restore a previous conversation, if any, so sessions persist across runs.
-  if (options.historyPath && existsSync(options.historyPath)) {
-    try {
-      const saved = JSON.parse(readFileSync(options.historyPath, "utf8")) as ChatMessage[];
-      if (Array.isArray(saved) && saved.length > 0) messages = saved;
-    } catch {
-      // Ignore an unreadable/corrupt history file.
-    }
-  }
-  if (messages[0]?.role !== "system") messages.unshift({ role: "system", content: baseSystem });
+  let messages: ChatMessage[] = seedMessages(
+    options.historyPath ? loadHistory(options.historyPath) : undefined,
+    baseSystem,
+  );
   const persistHistory = (): void => {
-    if (!options.historyPath) return;
-    try {
-      writeFileSync(options.historyPath, JSON.stringify(messages, null, 2));
-    } catch {
-      // History persistence is best-effort.
-    }
+    if (options.historyPath) saveHistory(options.historyPath, messages);
   };
 
   const rl = createInterface({

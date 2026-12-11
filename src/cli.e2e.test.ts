@@ -215,6 +215,56 @@ describe("cli, end to end and offline", () => {
     expect(model.requests[1]?.messages.some((message) => message.role === "tool")).toBe(true);
   }, 30_000);
 
+  it("restores and saves the conversation across one-shot runs", async () => {
+    // README: "`--history <file>` restores and saves the conversation as JSON." That was only
+    // true for the REPL — a one-shot run accepted the flag and ignored it, so a script reusing
+    // a file silently lost its context and got no warning.
+    model = new StubModelServer({ respond: () => ({ text: "noted" }) });
+    const baseUrl = await model.start();
+    const root = mkdtempSync(join(tmpdir(), "agent-e2e-history-"));
+    const history = join(root, "history.json");
+    const run = (prompt: string) =>
+      runCli([
+        "--prompt",
+        prompt,
+        "--server",
+        serverSpec(),
+        "--base-url",
+        baseUrl,
+        "--api-key",
+        "test-key",
+        "--no-ollama",
+        "--no-stream",
+        "--db",
+        ":memory:",
+        "--max-steps",
+        "2",
+        "--history",
+        history,
+      ]);
+
+    const first = await run("remember 42");
+    expect(first.code).toBe(0);
+    const saved = JSON.parse(readFileSync(history, "utf8")) as Array<{
+      role: string;
+      content: string;
+    }>;
+    expect(saved[0]?.role).toBe("system");
+    expect(saved.some((m) => m.role === "user" && m.content === "remember 42")).toBe(true);
+    expect(saved.some((m) => m.role === "assistant" && m.content === "noted")).toBe(true);
+
+    // The second run starts from the file, so the model sees the earlier turn.
+    model.requests.length = 0;
+    const second = await run("what did I say?");
+    expect(second.code).toBe(0);
+    const seen = model.requests[0]?.messages ?? [];
+    expect(seen.some((m) => m.content === "remember 42")).toBe(true);
+    expect(seen.some((m) => m.content === "noted")).toBe(true);
+    expect(seen.some((m) => m.content === "what did I say?")).toBe(true);
+
+    rmSync(root, { recursive: true, force: true });
+  }, 60_000);
+
   it("lists the discovered tools and exits without asking the model", async () => {
     // README: "`--list-tools` prints discovered tools and exits". The conformance adapter
     // proves the row shape for its own use; this is the command a user runs, and the part

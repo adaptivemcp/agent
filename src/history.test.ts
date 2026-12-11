@@ -1,0 +1,61 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import { loadHistory, saveHistory, seedMessages } from "./history.js";
+import type { ChatMessage } from "./types.js";
+
+const CONVERSATION: ChatMessage[] = [
+  { role: "system", content: "be brief" },
+  { role: "user", content: "remember 42" },
+  { role: "assistant", content: "noted" },
+];
+
+function dir(): string {
+  return mkdtempSync(join(tmpdir(), "agent-history-"));
+}
+
+describe("the conversation file", () => {
+  it("round-trips a conversation", () => {
+    const root = dir();
+    const path = join(root, "history.json");
+
+    saveHistory(path, CONVERSATION);
+
+    expect(loadHistory(path)).toEqual(CONVERSATION);
+    // JSON, as the README says: readable and diffable, not a binary blob.
+    expect(readFileSync(path, "utf8")).toContain('"remember 42"');
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("treats a missing, empty or corrupt file as no history", () => {
+    const root = dir();
+    const empty = join(root, "empty.json");
+    const corrupt = join(root, "corrupt.json");
+    writeFileSync(empty, "[]");
+    writeFileSync(corrupt, "{ not json");
+
+    expect(loadHistory(join(root, "missing.json"))).toBeUndefined();
+    expect(loadHistory(empty)).toBeUndefined();
+    // A corrupt cache must not stop a run — the caller starts fresh instead.
+    expect(loadHistory(corrupt)).toBeUndefined();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("does not fail a run when the file cannot be written", () => {
+    // A read-only or vanished path is a missed convenience, not a failed turn.
+    expect(() => saveHistory(join(dir(), "no-such-dir", "history.json"), CONVERSATION)).not.toThrow();
+  });
+
+  it("keeps a saved system prompt and adds one when the file has none", () => {
+    expect(seedMessages(CONVERSATION, "current")[0]?.content).toBe("be brief");
+
+    const turnsOnly: ChatMessage[] = [{ role: "user", content: "hello" }];
+    expect(seedMessages(turnsOnly, "current")[0]).toEqual({ role: "system", content: "current" });
+    expect(seedMessages(turnsOnly, "current")).toHaveLength(2);
+    // No saved conversation at all is just the current prompt.
+    expect(seedMessages(undefined, "current")).toEqual([{ role: "system", content: "current" }]);
+  });
+});
