@@ -59,7 +59,11 @@ export async function listAllResources(toolsets: ResourceToolset[]): Promise<Con
  * is documented as one line per resource, so control whitespace is collapsed instead.
  */
 function oneLine(text: string): string {
-  return text.replace(/[\r\n\t]+/g, " ").trim();
+  // Any Unicode line/paragraph separator ends a line for some consumer, not only `\n`/`\r`/
+  // `\t`: U+2028 in a resource name produced a second prompt line that read like one the host
+  // wrote (the regex used to cover only the ASCII controls). `\s` also covers the Unicode
+  // spaces (NBSP, em spaces, U+2028/9), and U+0085 (NEL) is outside it.
+  return text.replace(/[\s\u0085]+/g, " ").trim();
 }
 
 /** The prompt-side index: one line per resource, plus how to read one. */
