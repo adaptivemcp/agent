@@ -147,7 +147,10 @@ function stripFence(text: string): string {
 
 /** A plan line without its bullet or number — models format lists either way. */
 function cleanLine(line: string): string {
-  return line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim();
+  // The digit run must not be followed by another digit: `1.5x` is a decimal quantity, not
+  // marker `1.` plus text. Stripping it recorded "5x the throughput" as the plan step — also
+  // for the JSON the prompt asks for.
+  return line.replace(/^\s*(?:[-*•]|\d+[.)](?!\d))\s*/, "").trim();
 }
 
 function fromJson(text: string): { steps: string[]; reasoning?: string } | undefined {
@@ -241,7 +244,8 @@ export function formatSteps(records: StepRecord[]): string {
 export function planReasoning(step: number, records: StepRecord[]): string {
   const where = step === 0 ? "the initial plan" : `a re-plan at step ${step}`;
   const lastAction = [...records].reverse().find((record) => record.kind === "action");
-  const failed = lastAction?.kind === "action" && lastAction.error ? lastAction.toolName : undefined;
+  const failed =
+    lastAction?.kind === "action" && lastAction.error ? lastAction.toolName : undefined;
   return failed ? `${where}, after ${failed} failed` : where;
 }
 
@@ -326,7 +330,10 @@ export class PlanningPass {
    * Returns `undefined` — leaving the run exactly as it was — when it is not due,
    * when there is no store to record in, or when the pass produced nothing usable.
    */
-  steer = async (context: { step: number; messages: ChatMessage[] }): Promise<string | undefined> => {
+  steer = async (context: {
+    step: number;
+    messages: ChatMessage[];
+  }): Promise<string | undefined> => {
     const { interval } = this.options;
     if (interval < 1) return undefined;
     if (context.step !== 0 && context.step % interval !== 0) return undefined;

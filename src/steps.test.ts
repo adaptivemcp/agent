@@ -256,6 +256,21 @@ describe("reading a plan out of a model's answer", () => {
     expect(parsePlan('{"steps":[]}')).toEqual({ steps: ['{"steps":[]}'] });
   });
 
+  it("does not mistake a decimal number for a list marker", () => {
+    // `1.` in `1.5x` is part of the number, not marker `1.` plus text: stripping it recorded
+    // "5x the throughput" as the plan step, including for the JSON the prompt asks for.
+    expect(parsePlan('{"steps":["1.5x the throughput","3.5 days"]}').steps).toEqual([
+      "1.5x the throughput",
+      "3.5 days",
+    ]);
+    expect(parsePlan("1.5x the throughput\n10.5 days").steps).toEqual([
+      "1.5x the throughput",
+      "10.5 days",
+    ]);
+    // Real markers still strip, with or without a space after them.
+    expect(parsePlan("1. first\n2) second\n3)tight").steps).toEqual(["first", "second", "tight"]);
+  });
+
   it("comes back empty rather than inventing a plan", () => {
     expect(parsePlan("   \n  ")).toEqual({ steps: [] });
   });
