@@ -168,6 +168,57 @@ describe("per-field re-edit from the review", () => {
   });
 });
 
+describe("malformed requested schemas", () => {
+  it("renders the fields it can read and skips the rest", () => {
+    // `field.type` on a `null` entry and `"default" in "text"` threw a raw TypeError, so one
+    // malformed property took down the whole form.
+    const schemas = [
+      { type: "object", properties: { a: null, b: { type: "string" } } },
+      { type: "object", properties: { a: "text", b: { type: "string" } } },
+      { type: "object", properties: ["a"] },
+    ];
+    const rendered = schemas.map((requestedSchema) =>
+      renderForm({ message: "m", requestedSchema }),
+    );
+
+    expect(rendered[0]).toBe("[elicitation] m\n  b (string)");
+    expect(rendered[1]).toBe("[elicitation] m\n  b (string)");
+    expect(rendered[2]).toBe("[elicitation] m");
+  });
+
+  it("does not throw when a non-field value breaks enum or required", () => {
+    const requestedSchema = {
+      type: "object",
+      properties: {
+        a: { type: "string", enum: "abc" },
+        b: { type: "object", required: "x", properties: { x: { type: "string" } } },
+      },
+    };
+
+    expect(renderForm({ message: "m", requestedSchema })).toBe(
+      "[elicitation] m\n  a (string)\n  b (object, JSON)",
+    );
+  });
+
+  it("asks only about the readable fields and accepts the answer", async () => {
+    const questions: string[] = [];
+    const answers = ["answered"];
+    const result = await readForm(
+      {
+        message: "m",
+        requestedSchema: { type: "object", properties: { a: null, b: { type: "string" } } },
+      },
+      async (question) => {
+        questions.push(question);
+        return answers.shift() ?? "";
+      },
+    );
+
+    expect(questions).toEqual(["  b: "]);
+    expect(result).toEqual({ action: "accept", content: { b: "answered" } });
+  });
+});
+
 describe("server-supplied labels", () => {
   // The schema comes from the server: a newline in any label used to open a line of its own in
   // the form, the question, the review or a choice error — a forged submit prompt or a phantom

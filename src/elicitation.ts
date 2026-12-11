@@ -69,7 +69,20 @@ export function schemaDefaults(schema: unknown): Record<string, unknown> {
 }
 
 function properties(schema: unknown): Record<string, FieldSchema> {
-  return (schema as { properties?: Record<string, FieldSchema> } | undefined)?.properties ?? {};
+  const raw = (schema as { properties?: unknown } | undefined)?.properties;
+  // A JSON Schema property is an object. A malformed or hostile schema (`{"a": null}`,
+  // `{"a": "text"}`, `properties: ["a"]`) made `field.type`/`"default" in field` throw a raw
+  // TypeError, so one bad entry took down the whole form instead of being skipped like a field
+  // that has no answer. There is no type to render, so the entry is omitted; the server still
+  // validates whatever it receives.
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const fields: Record<string, FieldSchema> = {};
+  for (const [name, field] of Object.entries(raw)) {
+    if (field !== null && typeof field === "object" && !Array.isArray(field)) {
+      fields[name] = field as FieldSchema;
+    }
+  }
+  return fields;
 }
 
 function choices(field: FieldSchema): { value: unknown; label: string }[] {
@@ -81,7 +94,9 @@ function choices(field: FieldSchema): { value: unknown; label: string }[] {
         label: entry.title ?? field.enumNames?.[index] ?? String(entry.const),
       }));
   }
-  return (field.enum ?? []).map((value, index) => ({
+  // `enum` is an array in a valid schema; a string there used to reach `.map` and throw.
+  const values = Array.isArray(field.enum) ? field.enum : [];
+  return values.map((value, index) => ({
     value,
     label: field.enumNames?.[index] ?? String(value),
   }));
@@ -105,7 +120,7 @@ export function renderForm(request: ElicitationRequest): string {
     if (field.description) parts.push(oneLine(field.description));
     if (options.length > 0)
       parts.push(`one of: ${options.map((o) => oneLine(o.label)).join(", ")}`);
-    if (type === "object" && field.required?.length) {
+    if (type === "object" && Array.isArray(field.required) && field.required.length) {
       parts.push(`required keys: ${field.required.map(oneLine).join(", ")}`);
     }
     if (type === "array" && field.items?.type) parts.push(`items: ${oneLine(field.items.type)}`);
