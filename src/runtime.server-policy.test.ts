@@ -70,6 +70,13 @@ describe("server policy as a floor", () => {
     agent.close();
   });
 
+  it("says so when nothing has been annotated", () => {
+    // The empty state `/policy` prints before any policy (or seed) touches the store.
+    const agent = runtime();
+    expect(agent.serverPolicySummary()).toBe("(no server policy applied)");
+    agent.close();
+  });
+
   it("fills owner/tags/description only where absent", () => {
     const agent = runtime();
     agent.adaptive.memory.setAnnotation({

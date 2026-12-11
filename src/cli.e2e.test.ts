@@ -877,6 +877,54 @@ describe("cli, end to end and offline", () => {
     expect(quiet.stdout).toContain("(no drift data yet)");
   }, 60_000);
 
+  it("renders /metadata as the derived YAML and /policy as the applied floor", async () => {
+    // `/metadata` is `runtime.toolsMetadata()` — the derived view, an ordinary YAML document
+    // with the tools the store knows. `/policy` is `serverPolicySummary()`: one line per
+    // annotated tool. Neither command had a test, and each is one `cli.ts` wiring line.
+    model = new StubModelServer({ respond: () => ({ text: "hello" }) });
+    const baseUrl = await model.start();
+    const run = await runReplCli(
+      [
+        "--server",
+        serverSpec(),
+        "--base-url",
+        baseUrl,
+        "--api-key",
+        "test-key",
+        "--no-ollama",
+        "--no-stream",
+        "--db",
+        ":memory:",
+        "--max-steps",
+        "1",
+        "--session",
+        "cli-e2e-repl-metadata",
+      ],
+      [
+        { after: "you> ", send: "/metadata\n" },
+        { after: "you> ", send: "/policy\n" },
+        { after: "you> ", send: "/exit\n" },
+      ],
+    );
+
+    expect(run.code, run.stderr).toBe(0);
+    // A YAML view a host can parse: version, a content etag, generation time, then tools.
+    expect(run.stdout).toContain("version: 0.1.0");
+    expect(run.stdout).toMatch(/^etag: [0-9a-f]{40}$/m);
+    expect(run.stdout).toMatch(/^generated_at: \d{4}-\d{2}-\d{2}T/m);
+    expect(run.stdout).toContain("tools:");
+    // The fixture's destructive tool carries its risk from the protocol annotation …
+    expect(run.stdout).toMatch(
+      /name: fixture_fixture_deploy\n\s+server: fixture\n\s+annotation:\n\s+risk: high/,
+    );
+
+    // … and the server's published policy is visible per tool: owner, risk, tags.
+    expect(run.stdout).toContain(
+      "fixture_fixture_publish: owner platform-team, risk high, tags release",
+    );
+    expect(run.stdout).toContain("fixture_fixture_deploy: risk high");
+  }, 30_000);
+
   it("persists the conversation with --history and restores it on the next run", async () => {
     // Help: "`--history <file>` Persist/restore the conversation (JSON)". The restore path
     // had no test, so a REPL that dropped it would lose every session silently.
