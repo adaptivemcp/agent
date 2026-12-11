@@ -41,7 +41,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { releaseNotes } from "./release-notes.ts";
+import { hasEntries, releaseNotes } from "./release-notes.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const PACKAGE = "@adaptivemcp/agent";
@@ -200,7 +200,13 @@ function previousTag(exclude?: string): string | undefined {
   const args = ["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"];
   if (exclude) args.push("--exclude", exclude);
   try {
-    return output("git", args);
+    return execFileSync("git", args, {
+      cwd: ROOT,
+      encoding: "utf8",
+      // Not `output`: "no previous tag" is an expected answer here, and git's "No names found,
+      // cannot describe anything" on stderr reads like a failure in the release log.
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
   } catch {
     return undefined;
   }
@@ -376,6 +382,14 @@ async function main(): Promise<void> {
     const target = writeIndex >= 0 ? args[writeIndex + 1] : undefined;
     if (writeIndex >= 0 && !target) fail("--write needs a path");
     const notes = notesFor(previousTag(`v${explicit}`), explicit);
+    if (!hasEntries(notes)) {
+      // A release whose notes are only its heading is a symptom: the range had no commits,
+      // which in CI means a shallow checkout (no history, no tags to measure against).
+      console.error(
+        "[release] warning: no commit subjects in the range — a shallow checkout has no " +
+          "history or tags to measure against (fetch-depth: 0)",
+      );
+    }
     if (target) {
       writeFileSync(target, notes);
       console.log(`[release] wrote ${target}`);

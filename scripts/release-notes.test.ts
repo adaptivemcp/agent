@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { groupSubjects, releaseNotes } from "./release-notes.ts";
+import { groupSubjects, hasEntries, releaseNotes } from "./release-notes.ts";
 
 const BASE = { packageName: "@adaptivemcp/agent", repo: "adaptivemcp/agent", version: "0.5.2" };
 
@@ -51,5 +51,15 @@ describe("release notes", () => {
     expect(releaseNotes({ ...BASE, subjects: ["release: @adaptivemcp/agent@0.5.2"] })).toBe(
       "@adaptivemcp/agent 0.5.2\n",
     );
+  });
+});
+
+describe("an empty notes body", () => {
+  it("is detectable, because it usually means the range was empty", () => {
+    // `fetch-depth: 1` produces exactly this: the release commit alone, filtered out.
+    expect(
+      hasEntries(releaseNotes({ ...BASE, subjects: ["release: @adaptivemcp/agent@0.5.3"] })),
+    ).toBe(false);
+    expect(hasEntries(releaseNotes({ ...BASE, subjects: ["fix: one thing"] }))).toBe(true);
   });
 });

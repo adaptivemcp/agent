@@ -72,3 +72,15 @@ export function releaseNotes(input: NotesInput): string {
   }
   return `${sections.join("\n").trimEnd()}\n`;
 }
+
+/**
+ * Whether the notes carry any entry.
+ *
+ * An empty body is almost always a symptom, not a release with nothing in it: a shallow
+ * checkout hands `git log` one commit (the release commit, which is filtered out), so the
+ * generator produces the heading and nothing else. The caller warns on this instead of
+ * publishing and opening a Release that says only its own name.
+ */
+export function hasEntries(notes: string): boolean {
+  return /^- /m.test(notes);
+}

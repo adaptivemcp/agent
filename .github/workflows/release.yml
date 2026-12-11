@@ -27,6 +27,11 @@ jobs:
       id-token: write # npm exchanges this OIDC token for an upload credential
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The release notes are derived from the commits since the previous tag. A shallow
+          # clone has neither, so `git describe` finds no previous tag and `git log` sees one
+          # commit — which is how v0.5.3 shipped an empty Release body.
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
         with:
           version: 11.15.1
