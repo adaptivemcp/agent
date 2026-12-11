@@ -159,7 +159,9 @@ do nothing at all in the REPL.)
   even under `--yes`, and it does not receive the `task` tool itself, so
   delegation cannot recurse. `background: true` returns immediately and reports
   once on completion — the parent is told not to poll, and the result arrives as a
-  steering message on its next step. Pass `agent: "<name>"` to delegate to a
+  steering message on its next step; the loop checks once more before it accepts a
+  stop, so a child that finishes while the parent is writing its final answer is
+  still seen rather than printed after the fact. Pass `agent: "<name>"` to delegate to a
   **named specialist**: a skill whose frontmatter declares `tools`/`deny` becomes
   an agent definition, and the child gets the intersection of its parent's tools
   and that policy — an allowlist can only narrow, never grant. An unknown name
