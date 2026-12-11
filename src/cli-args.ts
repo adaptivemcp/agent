@@ -190,6 +190,24 @@ const DEFAULT_ARGS: CliArgs = {
  * Parse argv into only the options actually present, without applying the
  * defaults, so a config file can be merged underneath the flags (flags win).
  */
+/**
+ * A step budget: a whole number of at least one.
+ *
+ * Zero is the reason this exists. `for (step = 0; step < maxSteps; step++)` with `0` (or a
+ * negative, or `NaN` from `--max-steps abc`) runs no model call at all and returns an empty
+ * answer — a run that looks like it worked and did nothing. The flag and the config file both
+ * go through this, so the two cannot disagree about what a step budget is.
+ */
+export function stepBudget(label: string, value: unknown): number {
+  const parsed = typeof value === "string" ? Number(value) : value;
+  if (typeof parsed !== "number" || !Number.isInteger(parsed) || parsed <= 0) {
+    throw new Error(
+      `${label} expects a positive whole number of steps, got "${value === undefined ? "" : String(value)}"`,
+    );
+  }
+  return parsed;
+}
+
 /** A token budget from a flag: a positive whole number, or a usage error. */
 function budgetTokens(flag: string, value: string | undefined): number {
   const parsed = Number(value);
@@ -285,7 +303,7 @@ export function parseFlags(argv: string[]): Partial<CliArgs> {
         args.yaml = next();
         break;
       case "--max-steps":
-        args.maxSteps = Number(next());
+        args.maxSteps = stepBudget("--max-steps", next());
         break;
       case "--router-min-invocations":
         args.routerMinInvocations = Number(next());
@@ -591,7 +609,7 @@ Options:
   -v, --verbose                 Show decoding, graph, and view after a one-shot run
   --db <path>                   SQLite store path (default: in-memory)
   --yaml <path>                 Write the derived tools-metadata view here
-  --max-steps <n>               Max agent steps per turn (default: 8)
+  --max-steps <n>               Max agent steps per turn (default: 8, minimum 1)
   --router-min-invocations <n>  Invocations before the router trusts stats (default: 10)
   --session <id>                Stable session id (accumulate graph/stats across runs)
   --history <file>              Persist/restore the conversation (JSON)

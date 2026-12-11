@@ -2969,6 +2969,54 @@ describe("cli, end to end and offline", () => {
     rmSync(dir, { recursive: true, force: true });
   }, 60_000);
 
+  it("rejects a malformed --server and a step budget below one as usage errors", async () => {
+    // Both used to be silent. `--server notjson` escaped `main()` as a stack trace from
+    // `parseServer`; `--max-steps 0` (or a negative, or a config file's `maxSteps: 0`) meant
+    // `for (step = 0; step < maxSteps; …)` ran no model call and returned an empty answer
+    // that looked like a completed run. Exit 2 is the documented "bad command line" class.
+    const dir = mkdtempSync(join(tmpdir(), "agent-e2e-badargs-"));
+    const zeroSteps = join(dir, "zero-steps.yaml");
+    writeFileSync(zeroSteps, "maxSteps: 0\n");
+
+    const cases = [
+      {
+        label: "--server",
+        args: ["--server", "notjson"],
+        message: 'error: invalid server spec "notjson"',
+      },
+      {
+        label: "--max-steps 0",
+        args: ["--max-steps", "0"],
+        message: '--max-steps expects a positive whole number of steps, got "0"',
+      },
+      {
+        label: "--max-steps -2",
+        args: ["--max-steps", "-2"],
+        message: '--max-steps expects a positive whole number of steps, got "-2"',
+      },
+      {
+        label: "--max-steps abc",
+        args: ["--max-steps", "abc"],
+        message: '--max-steps expects a positive whole number of steps, got "abc"',
+      },
+      {
+        label: "config maxSteps: 0",
+        args: ["--config", zeroSteps],
+        message: '"maxSteps" expects a positive whole number of steps, got "0"',
+      },
+    ] as const;
+
+    for (const { label, args, message } of cases) {
+      const run = await runCli([...args, "--no-ollama"]);
+      expect(run.code, label).toBe(2);
+      expect(run.stdout + run.stderr, label).toContain(message);
+      // A bad command line is one sentence and the help, never a stack trace.
+      expect(run.stderr, label).not.toMatch(/^\s+at /m);
+    }
+
+    rmSync(dir, { recursive: true, force: true });
+  }, 60_000);
+
   it("rejects --deny without --resume as a usage error", async () => {
     // The flag only means something when answering a suspension; silently ignoring it would
     // make a script believe it refused a call that actually ran.

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { load as parseYaml } from "js-yaml";
-import type { CliArgs, System1Tier } from "./cli-args.js";
+import { stepBudget, type CliArgs, type System1Tier } from "./cli-args.js";
 import { ORCHESTRATION_MODES, isOrchestrationMode } from "./modes.js";
 
 /**
@@ -98,9 +98,7 @@ export function loadAgentConfig(path: string): Partial<CliArgs> {
     else if (Array.isArray(value) && value.every((s) => typeof s === "string"))
       out.skillsUntrusted = value as string[];
     else
-      throw new Error(
-        `config "${path}": "skillsUntrusted" must be a string or a list of strings`,
-      );
+      throw new Error(`config "${path}": "skillsUntrusted" must be a string or a list of strings`);
   }
   if (doc.contextBudget !== undefined) {
     const value = doc.contextBudget;
@@ -121,7 +119,11 @@ export function loadAgentConfig(path: string): Partial<CliArgs> {
       const kind =
         key === "serverInstructions"
           ? "server-instructions"
-          : key === "base" || key === "mode" || key === "skills" || key === "resources" || key === "tasks"
+          : key === "base" ||
+              key === "mode" ||
+              key === "skills" ||
+              key === "resources" ||
+              key === "tasks"
             ? key
             : undefined;
       if (!kind) throw new Error(`config "${path}": "contextBudget" has unknown key "${key}"`);
@@ -133,7 +135,9 @@ export function loadAgentConfig(path: string): Partial<CliArgs> {
     if (value === undefined) continue;
     if (typeof value !== "number" || !Number.isFinite(value))
       throw new Error(`config "${path}": "${key}" must be a number`);
-    (out as Record<string, unknown>)[key] = value;
+    // A step budget of 0 is a run with no model call; the flag rejects it, so must this.
+    (out as Record<string, unknown>)[key] =
+      key === "maxSteps" ? stepBudget(`config "${path}": "maxSteps"`, value) : value;
   }
   for (const key of BOOLEAN_KEYS) {
     const value = doc[key];
@@ -151,9 +155,7 @@ export function loadAgentConfig(path: string): Partial<CliArgs> {
     const value = doc.mode;
     // Mirrors the flag: a mode name we know, or nothing.
     if (typeof value !== "string" || !isOrchestrationMode(value)) {
-      throw new Error(
-        `config "${path}": "mode" expects ${ORCHESTRATION_MODES.join("|")}`,
-      );
+      throw new Error(`config "${path}": "mode" expects ${ORCHESTRATION_MODES.join("|")}`);
     }
     out.mode = value;
   }

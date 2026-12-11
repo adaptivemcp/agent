@@ -197,12 +197,23 @@ async function main(): Promise<void> {
   }
 
   const fallbackServer = exampleServerOptions();
-  const serverSpecs: ServerSpec[] =
-    args.servers.length > 0
-      ? args.servers.map((spec) => parseServer(spec))
-      : fallbackServer
-        ? [fallbackServer]
-        : [];
+  let serverSpecs: ServerSpec[];
+  try {
+    serverSpecs =
+      args.servers.length > 0
+        ? args.servers.map((spec) => parseServer(spec))
+        : fallbackServer
+          ? [fallbackServer]
+          : [];
+  } catch (error) {
+    // A malformed `--server` is a bad command line, not a crash: `parseServer` throws, and
+    // this used to escape `main()` as a stack trace instead of the one sentence plus the help
+    // that every other usage error gets.
+    console.error(`error: ${error instanceof Error ? error.message : String(error)}`);
+    printHelp();
+    process.exitCode = ExitCode.Usage;
+    return;
+  }
   if (serverSpecs.length === 0) {
     console.error(
       'error: no MCP server. Pass --server "name=command args", or build the sibling\n' +
