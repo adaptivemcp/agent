@@ -198,6 +198,17 @@ describe("completion reconciliation", () => {
     await expect(tracker.waitFor("el-reused", 30)).resolves.toBe(false);
   });
 
+  it("consumes a completion delivered during the wait, too", async () => {
+    // The mark must not survive the waiter it resolved: a later request that reuses the id
+    // would report "confirmed by the server" on the first request's completion.
+    const tracker = new CompletionTracker();
+    const pending = tracker.waitFor("el-wait", 1000);
+    tracker.markComplete("el-wait");
+
+    await expect(pending).resolves.toBe(true);
+    await expect(tracker.waitFor("el-wait", 5)).resolves.toBe(false);
+  });
+
   it("forgets completions nobody waits for beyond a bound", async () => {
     // A server that marks completions nobody asked for must not grow the set without limit.
     const tracker = new CompletionTracker();

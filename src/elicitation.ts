@@ -249,6 +249,14 @@ export class CompletionTracker {
 
   /** Record a completion notification. Safe to call with an id nobody is waiting for. */
   markComplete(elicitationId: string): void {
+    const waiting = this.waiters.get(elicitationId) ?? [];
+    for (const resolve of waiting) resolve(true);
+    this.waiters.delete(elicitationId);
+    // A completion delivered to a waiter is consumed by that request. Remembering it would let
+    // a later request that reuses the id look corroborated before anything confirmed it — the
+    // mark is only for a completion that arrived *before* anyone was waiting (which `waitFor`
+    // consumes on its next call).
+    if (waiting.length > 0) return;
     this.completed.add(elicitationId);
     // An id nobody waits for still has to be remembered — the person may confirm next — but
     // not forever: a server that marks completions nobody asked for must not grow this set.
@@ -257,8 +265,6 @@ export class CompletionTracker {
       if (oldest === undefined) break;
       this.completed.delete(oldest);
     }
-    for (const resolve of this.waiters.get(elicitationId) ?? []) resolve(true);
-    this.waiters.delete(elicitationId);
   }
 
   /** Bounded wait for one id; resolves `true` when the server confirmed it. */
