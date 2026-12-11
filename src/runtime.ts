@@ -721,12 +721,21 @@ export class AgentRuntime implements AgentExecutor {
    * advisory graph warning.
    */
   review(): string | undefined {
-    const queued = this.pendingMessages.shift();
+    const queued = this.pendingMessage();
     if (queued !== undefined) return queued;
     const fresh = this.graphSignals().filter((signal) => !this.warnedSignals.has(signal));
     if (fresh.length === 0) return undefined;
     for (const signal of fresh) this.warnedSignals.add(signal);
     return `Execution-graph warning: ${fresh.join("; ")}. Consider a different approach or stopping.`;
+  }
+
+  /**
+   * The next completion a background child queued, if any. `review` consumes the
+   * same queue after a tool step; the loop asks this before it accepts a stop, so
+   * a child that finished during the final model call is still delivered.
+   */
+  pendingMessage(): string | undefined {
+    return this.pendingMessages.shift();
   }
 
   /**

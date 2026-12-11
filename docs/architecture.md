@@ -109,10 +109,13 @@ System One tier is a billed completion — and is accounted the same way
 `decisions=… decision_tokens=… decision_ms=…` and shown by `/decision`). Both are
 the host's own calls: the Adaptive MCP observation path only ever sees tool
 executions.
-The runtime's two supporting hooks are `queueMessage`/`drainQueuedMessages` (how a
-background child reports back without the parent polling) and the `store` option
-(how a child shares the parent's memory; a runtime handed a store does not close
-it).
+The runtime's supporting hooks are `queueMessage`/`pendingMessage`/`drainQueuedMessages` —
+how a background child reports back without the parent polling: a queued completion arrives as a
+steering turn on the next step, the loop checks the queue **again before it accepts a stop** (so
+a child that finishes while the parent is writing its final answer still reaches it, instead of
+being printed after an answer that never saw it), and `drainQueuedMessages` hands whatever
+arrives after the last step to the host — and the `store` option (how a child shares the parent's
+memory; a runtime handed a store does not close it).
 
 ## Package mapping
 

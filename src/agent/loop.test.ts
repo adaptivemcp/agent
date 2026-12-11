@@ -807,6 +807,49 @@ describe("agent loop", () => {
     await tools.close();
   });
 
+  it("delivers a background completion that lands during the final step", async () => {
+    // The model wrote its answer while a child was still running; the child
+    // finished just before the loop accepted the stop. `review()` only runs after
+    // a tool-call step, so without a stop-time check the notification sat in the
+    // queue until the CLI printed it — after an answer that had not seen it.
+    const tools = toolset();
+    const specs = await tools.listTools();
+    const base = await runtimeFor(tools, "s27");
+    let queued: string | undefined = "Background task finished: audit (completed)";
+    const executor: AgentExecutor = {
+      execute: (call, spec, context) => base.execute(call, spec, context),
+      runTurn: (label, fn) => base.runTurn(label, fn),
+      review: () => undefined,
+      pendingMessage: () => {
+        const message = queued;
+        queued = undefined;
+        return message;
+      },
+    };
+    const events: AgentEvent[] = [];
+    const model = new ScriptedModel([
+      { text: "all done" },
+      { text: "the audit found two issues" },
+    ]);
+
+    const result = await runAgent({
+      model,
+      tools: specs,
+      executor,
+      messages: [{ role: "user", content: "go" }],
+      onEvent: (event) => events.push(event),
+    });
+
+    expect(result.steps).toBe(2);
+    expect(result.messages.at(-1)?.content).toBe("the audit found two issues");
+    expect(
+      events.some((event) => event.type === "guard" && event.message.includes("audit")),
+    ).toBe(true);
+
+    base.close();
+    await tools.close();
+  });
+
   it("surfaces execution observations and has no graph signals initially", async () => {
     const tools = toolset();
     const specs = await tools.listTools();
@@ -1181,6 +1224,20 @@ describe("agent loop", () => {
 
       expect(runtime.drainQueuedMessages()).toEqual(["late result"]);
       expect(runtime.drainQueuedMessages()).toEqual([]);
+
+      runtime.close();
+    });
+
+    it("hands a queued message to the stop decision, and once", async () => {
+      const runtime = await runtimeFor(toolset(), "s28");
+      runtime.queueMessage("late result");
+
+      expect(runtime.pendingMessage()).toBe("late result");
+      // Delivered once: the stop-time check must not replay it next step.
+      expect(runtime.pendingMessage()).toBeUndefined();
+      // One queue: what the stop check takes, `review` no longer sees.
+      runtime.queueMessage("second");
+      expect(runtime.review()).toBe("second");
 
       runtime.close();
     });

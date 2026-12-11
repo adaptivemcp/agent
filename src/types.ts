@@ -203,6 +203,13 @@ export interface AgentExecutor {
    * steer the next step, or `undefined` to continue unchanged.
    */
   review?(context: { step: number }): string | undefined | Promise<string | undefined>;
+  /**
+   * Optional: a message that arrived while this step was being produced (a
+   * background child finishing). The loop asks **before accepting a stop**, so
+   * the news reaches the model rather than only the host's stdout after a final
+   * answer that never saw it. Return `undefined` when nothing is pending.
+   */
+  pendingMessage?(): string | undefined | Promise<string | undefined>;
 }
 
 /**

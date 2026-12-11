@@ -232,6 +232,15 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentRunResult
 
     if (chat.toolCalls.length === 0) {
       if (chat.text) messages.push({ role: "assistant", content: chat.text });
+      // A background child may have finished while this answer was being written.
+      // The delegate tool promised the parent would be told, so deliver the news
+      // before accepting the stop: the answer just written has not seen it.
+      const late = await options.executor.pendingMessage?.();
+      if (late) {
+        emit({ type: "guard", message: late, step });
+        messages.push({ role: "user", content: late });
+        continue;
+      }
       // The model thinks it is done. A host may disagree: `stopGuard` is how a
       // mode keeps the run going while its own board still holds open work.
       const keepGoing = await options.stopGuard?.({ step, messages });
