@@ -46,10 +46,21 @@ jobs:
           fi
       - name: Build
         run: pnpm build
-      - name: Publish
+      - name: Publish unless this version is already on the registry
+        # Idempotent on purpose. A release that published and then failed (a slow registry, a
+        # step after it) leaves the tag in place; re-running the job must finish the release,
+        # not die on "you cannot publish over the previously published versions". The local
+        # `publish` takes the same branch, and `release.ts` prints the same sentence.
+        #
         # `--ignore-scripts` matches the local publish: the tarball is exactly `dist/` +
         # README + LICENSE, and no lifecycle script runs on the release machine.
-        run: npm publish --access public --ignore-scripts
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if npm view --prefer-online "@adaptivemcp/agent@$version" version 2>/dev/null | grep -qx "$version"; then
+            echo "@adaptivemcp/agent@$version is already on the registry; finishing the release"
+            exit 0
+          fi
+          npm publish --access public --ignore-scripts
       - name: Wait for the registry to serve the version
         # A tag is a claim about npm. The registry is eventually consistent, so a publish
         # response is not yet a version anyone can install; poll with a ceiling instead of

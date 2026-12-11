@@ -48,7 +48,9 @@ pnpm skills:scan                # scan skills for known-malicious patterns; reco
 `package.json` version, builds, and publishes through npm **trusted publishing** (GitHub
 OIDC), polls until the registry serves the version, then writes the release notes and opens
 the GitHub Release — the same generator the local flow uses (`scripts/release-notes.ts`), so
-the two paths cannot describe a release differently. Nothing else runs there — every gate
+the two paths cannot describe a release differently. It is idempotent: a re-run skips a
+version the registry already serves, because a release that published and then failed should
+be finishable, not blocked by its own success. Nothing else runs there — every gate
 stays local (`pnpm ci`). `package.json` must carry the matching `repository.url`, and
 the trusted publisher on npmjs.com must name owner `adaptivemcp`, repository `agent`,
 workflow `release.yml`, with `npm publish` allowed. To cut one: bump the version, commit,
