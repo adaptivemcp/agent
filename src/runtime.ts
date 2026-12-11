@@ -315,13 +315,32 @@ export class AgentRuntime implements AgentExecutor {
     const startedAt = Date.now();
     let recorded: McpToolResult = { ok: true };
 
+    // A resume arms one answer for the call it answered. Consume it on entry: the gate may not
+    // ask again (learned evidence can change between the pause and the resume), and the answer
+    // must neither be ignored nor leak into a later call of the same tool.
+    const resumed = this.resuming?.toolName === spec.name ? this.resuming : undefined;
+    if (resumed && !resumed.approve) {
+      // An explicit refusal is final for this call. Consulting the gate only when it happens to
+      // ask was fail-open: a tool whose failure rate fell below the threshold between the pause
+      // and the resume executed despite the refusal.
+      this.resuming = undefined;
+      const blocked: ToolExecutionResult = {
+        ok: false,
+        error: "blocked (require_confirmation) — refused on resume",
+        decision: "require_confirmation",
+        executed: false,
+      };
+      this.recordActionStep(spec, blocked);
+      return blocked;
+    }
+
     // Pause rather than deny: record the question and stop the run, so a
     // non-interactive host can answer it later (`--resume`). Skipped for the call a
     // resume just answered, which proceeds through the gate normally. This runs
     // *before* the client, so a paused call is never recorded as a tool failure —
     // a suspension is not evidence about the tool.
     const store = this.adaptive.memory;
-    if (this.pauseOnApproval && store.recordSuspension && this.resuming?.toolName !== spec.name) {
+    if (this.pauseOnApproval && store.recordSuspension && !resumed) {
       const decision = this.adaptive.approval.gate(spec.name, spec.serverName);
       if (decision === "require_confirmation") {
         const suspension = this.recordSuspension(spec, call);
@@ -347,15 +366,22 @@ export class AgentRuntime implements AgentExecutor {
       return { ok: result.ok, error: result.error, output: result.output };
     };
 
-    const outcome = await this.thinClient.run(
-      spec.name,
-      handler,
-      call.input,
-      (ok, error, output) => {
-        recorded = { ok, error, output };
-      },
-      spec.serverName,
-    );
+    let outcome;
+    try {
+      outcome = await this.thinClient.run(
+        spec.name,
+        handler,
+        call.input,
+        (ok, error, output) => {
+          recorded = { ok, error, output };
+        },
+        spec.serverName,
+      );
+    } finally {
+      // An approval the gate never had to ask about again (because it now allows the tool) was
+      // still armed; it covered this call only, so it must not answer a later one.
+      if (this.resuming?.toolName === spec.name) this.resuming = undefined;
+    }
 
     if (!outcome.executed) {
       // Say *why* when the denial came from nobody being asked: otherwise

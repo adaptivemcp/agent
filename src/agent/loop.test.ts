@@ -827,10 +827,7 @@ describe("agent loop", () => {
       },
     };
     const events: AgentEvent[] = [];
-    const model = new ScriptedModel([
-      { text: "all done" },
-      { text: "the audit found two issues" },
-    ]);
+    const model = new ScriptedModel([{ text: "all done" }, { text: "the audit found two issues" }]);
 
     const result = await runAgent({
       model,
@@ -842,9 +839,9 @@ describe("agent loop", () => {
 
     expect(result.steps).toBe(2);
     expect(result.messages.at(-1)?.content).toBe("the audit found two issues");
-    expect(
-      events.some((event) => event.type === "guard" && event.message.includes("audit")),
-    ).toBe(true);
+    expect(events.some((event) => event.type === "guard" && event.message.includes("audit"))).toBe(
+      true,
+    );
 
     base.close();
     await tools.close();
@@ -1405,6 +1402,43 @@ describe("agent loop", () => {
       const after = await runtime.execute({ id: "c2", name: "deploy_service", input: {} }, spec);
       expect(after.ok).toBe(false);
       expect(after.error).toContain("blocked (require_confirmation)");
+      runtime.close();
+    });
+
+    it("honours a refusal even when the gate no longer asks", async () => {
+      // Evidence can change between the pause and the resume: here the tool is no longer high
+      // risk, so the gate allows it. Consulting the refusal only when the gate happened to ask
+      // was fail-open — the denied call executed.
+      const runtime = await pausing("s36");
+      const paused = await runtime.execute({ id: "c1", name: "deploy_service", input: {} }, spec);
+      runtime.adaptive.memory.setAnnotation({ toolName: "deploy_service", risk: "low" });
+      runtime.resumeSuspension(paused.suspension!.id, { approve: false });
+
+      const after = await runtime.execute({ id: "c1", name: "deploy_service", input: {} }, spec);
+      expect(after.ok).toBe(false);
+      expect(after.executed).toBe(false);
+      expect(after.error).toContain("refused on resume");
+      // Nothing ran: no observation was recorded for the tool.
+      expect(runtime.adaptive.memory.getTool("deploy_service")?.stats.invocations).toBe(0);
+      runtime.close();
+    });
+
+    it("does not reuse a resume approval for a later call of the same tool", async () => {
+      const runtime = await pausing("s37");
+      const paused = await runtime.execute({ id: "c1", name: "deploy_service", input: {} }, spec);
+      runtime.adaptive.memory.setAnnotation({ toolName: "deploy_service", risk: "low" });
+      runtime.resumeSuspension(paused.suspension!.id, { approve: true });
+
+      // The gate allows the resumed call, so its approval is never consulted; the arm must not
+      // survive it.
+      const after = await runtime.execute({ id: "c1", name: "deploy_service", input: {} }, spec);
+      expect(after.ok).toBe(true);
+
+      // High risk again: this is a fresh question, not the old grant.
+      runtime.adaptive.memory.setAnnotation({ toolName: "deploy_service", risk: "high" });
+      const later = await runtime.execute({ id: "c2", name: "deploy_service", input: {} }, spec);
+      expect(later.suspension).toBeDefined();
+      expect(later.executed).toBe(false);
       runtime.close();
     });
 
