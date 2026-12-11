@@ -42,9 +42,21 @@ export function makeColor(output: NodeJS.WritableStream): TextStyle {
   };
 }
 
-/** Flatten a value to a single-line string, collapsing whitespace. */
+/**
+ * Control characters a terminal acts on but `\s` does not cover: NEL (U+0085) starts a new line,
+ * ESC opens an ANSI sequence, BEL rings, and the remaining C0/C1 codes are invisible. A tool name
+ * or result is untrusted text, so it must not be able to write a line or a colour of its own.
+ */
+function stripControls(text: string): string {
+  return text
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Flatten a value to a single-line string, collapsing whitespace and control characters. */
 export function preview(text: string, max: number): string {
-  const single = text.replace(/\s+/g, " ").trim();
+  const single = stripControls(text);
   return single.length > max ? `${single.slice(0, max - 1)}…` : single;
 }
 
@@ -94,8 +106,10 @@ export function renderOneShot(
       break;
     }
     case "tool_call":
+      // The name is server-supplied too: a newline or an ANSI sequence in it would open a line
+      // the renderer did not write, exactly like the result text.
       sink.write(
-        `→ ${event.call.name}(${preview(JSON.stringify(event.call.input ?? {}), CALL_PREVIEW)})\n`,
+        `→ ${stripControls(event.call.name)}(${preview(JSON.stringify(event.call.input ?? {}), CALL_PREVIEW)})\n`,
       );
       break;
     case "tool_result":
@@ -184,7 +198,7 @@ export function createReplRenderer(options: ReplRendererOptions): ReplRenderer {
         ensureNewline();
         output.write(
           color.dim(
-            `  → ${event.call.name}(${preview(JSON.stringify(event.call.input ?? {}), CALL_PREVIEW)})\n`,
+            `  → ${stripControls(event.call.name)}(${preview(JSON.stringify(event.call.input ?? {}), CALL_PREVIEW)})\n`,
           ),
         );
         break;

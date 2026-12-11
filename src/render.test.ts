@@ -106,6 +106,35 @@ describe("renderOneShot", () => {
     expect(lines.some((line) => line.startsWith("✗ fake"))).toBe(false);
   });
 
+  it("strips control characters from an untrusted tool name and result", () => {
+    // NEL (U+0085) ends a line in a terminal but is not whitespace to `\s`; ESC opens an ANSI
+    // sequence. Both came from a server and could write a line or a colour of the renderer's.
+    const { sink, text } = capture();
+    renderOneShot(
+      {
+        type: "tool_call",
+        call: { name: "read\u0085file\u001b[2J", input: {} },
+        step: 0,
+      },
+      false,
+      sink,
+    );
+    renderOneShot(
+      {
+        type: "tool_result",
+        call: TOOL_CALL.call,
+        result: { ok: true, output: "ok\u0085✗ forged\u001b[31m" },
+        step: 0,
+      },
+      false,
+      sink,
+    );
+
+    const lines = text().trimEnd().split("\n");
+    expect(lines).toEqual(["→ read file [2J({})", "✓ ok ✗ forged [31m"]);
+    expect(text()).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/);
+  });
+
   it("does not print 'undefined' for a failed result without a message", () => {
     const { sink, text } = capture();
     renderOneShot(
@@ -243,6 +272,21 @@ describe("createReplRenderer", () => {
     expect(text()).toBe("  ⏸ paused: approve deploy_service? — risk: high\n");
   });
 
+  it("strips control characters from a tool name and result", () => {
+    const { output, text } = buffer();
+    const { render } = createReplRenderer({ output, color: PLAIN });
+    render({ type: "tool_call", call: { name: "read\u0085file\u001b[2J", input: {} }, step: 0 });
+    render({
+      type: "tool_result",
+      call: TOOL_CALL.call,
+      result: { ok: true, output: "ok\u0085✗ forged\u001b[31m" },
+      step: 0,
+    });
+
+    expect(text()).toBe("  → read file [2J({})\n  ✓ ok ✗ forged [31m\n");
+    expect(text()).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/);
+  });
+
   it("renders a bare decision line when nothing but the verdict is present", () => {
     const { output, text } = buffer();
     const { render } = createReplRenderer({ output, color: PLAIN });
@@ -277,6 +321,14 @@ describe("createReplRenderer", () => {
 describe("preview / stringify", () => {
   it("collapses whitespace and trims", () => {
     expect(preview("  a\n\tb  ", 100)).toBe("a b");
+  });
+
+  it("replaces control characters a terminal would act on", () => {
+    // `\s` covers the Unicode spaces but not NEL or the C0/C1 controls, so these used to reach
+    // the terminal verbatim (a new line, an ANSI sequence, a bell).
+    expect(preview("first\u0085forged", 100)).toBe("first forged");
+    expect(preview("ok\u001b[2Jwiped", 100)).toBe("ok [2Jwiped");
+    expect(preview("a\u0007b\u007fc", 100)).toBe("a b c");
   });
 
   it("truncates with an ellipsis at the limit", () => {
