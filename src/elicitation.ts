@@ -242,30 +242,41 @@ async function collect(
  * corroborate a confirmation the person gave.
  */
 export class CompletionTracker {
+  /** Upper bound on completions remembered for a waiter that never arrives. */
+  private static readonly MAX_REMEMBERED = 1000;
   private readonly completed = new Set<string>();
   private readonly waiters = new Map<string, ((confirmed: boolean) => void)[]>();
 
   /** Record a completion notification. Safe to call with an id nobody is waiting for. */
   markComplete(elicitationId: string): void {
     this.completed.add(elicitationId);
+    // An id nobody waits for still has to be remembered — the person may confirm next — but
+    // not forever: a server that marks completions nobody asked for must not grow this set.
+    while (this.completed.size > CompletionTracker.MAX_REMEMBERED) {
+      const oldest = this.completed.values().next().value;
+      if (oldest === undefined) break;
+      this.completed.delete(oldest);
+    }
     for (const resolve of this.waiters.get(elicitationId) ?? []) resolve(true);
     this.waiters.delete(elicitationId);
   }
 
   /** Bounded wait for one id; resolves `true` when the server confirmed it. */
   waitFor(elicitationId: string, timeoutMs: number): Promise<boolean> {
-    if (this.completed.has(elicitationId)) return Promise.resolve(true);
+    // Consume the mark: a completion describes one request. Leaving it in place made a *new*
+    // request that reused the id look corroborated before anything confirmed it.
+    if (this.completed.delete(elicitationId)) return Promise.resolve(true);
     return new Promise((resolve) => {
       const list = this.waiters.get(elicitationId) ?? [];
       list.push(resolve);
       this.waiters.set(elicitationId, list);
       const timer = setTimeout(
         () => {
-          const pending = this.waiters.get(elicitationId) ?? [];
-          this.waiters.set(
-            elicitationId,
-            pending.filter((entry) => entry !== resolve),
+          const pending = (this.waiters.get(elicitationId) ?? []).filter(
+            (entry) => entry !== resolve,
           );
+          if (pending.length > 0) this.waiters.set(elicitationId, pending);
+          else this.waiters.delete(elicitationId);
           resolve(false);
         },
         Math.max(1, timeoutMs),

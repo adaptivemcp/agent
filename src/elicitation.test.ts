@@ -188,6 +188,25 @@ describe("completion reconciliation", () => {
     expect(() => tracker.markComplete("nobody-waits")).not.toThrow();
   });
 
+  it("consumes a completion: a later request that reuses the id is not corroborated", async () => {
+    // A completion describes one request. Remembering it made a *new* request with the same id
+    // report "completion confirmed by the server" before anything confirmed it.
+    const tracker = new CompletionTracker();
+    tracker.markComplete("el-reused");
+
+    await expect(tracker.waitFor("el-reused", 50)).resolves.toBe(true);
+    await expect(tracker.waitFor("el-reused", 30)).resolves.toBe(false);
+  });
+
+  it("forgets completions nobody waits for beyond a bound", async () => {
+    // A server that marks completions nobody asked for must not grow the set without limit.
+    const tracker = new CompletionTracker();
+    for (let i = 0; i < 1001; i += 1) tracker.markComplete(`el-${i}`);
+
+    await expect(tracker.waitFor("el-0", 10)).resolves.toBe(false); // oldest evicted
+    await expect(tracker.waitFor("el-1000", 10)).resolves.toBe(true); // newest kept
+  });
+
   it("reports whether the server corroborated a url confirmation", async () => {
     const notes: string[] = [];
     const confirmed = await readUrlRequest(
