@@ -797,6 +797,86 @@ describe("cli, end to end and offline", () => {
     rmSync(dir, { recursive: true, force: true });
   }, 30_000);
 
+  it("reports priced usage per tool in /cost, and each surface's empty state", async () => {
+    // `/cost` is `runtime.costSummary()`: a total, then one line per tool with the calls and
+    // the priced cost from the store. `/drift` is `metricDriftReport()`, whose empty state is
+    // its own sentence. Neither had an e2e test; the REPL wiring is a `cli.ts` line each.
+    const baseUrl = await (async () => {
+      model = new StubModelServer({
+        toolName: "fixture_fixture_echo",
+        toolInput: { text: "hi" },
+        finalText: "done",
+      });
+      return model.start();
+    })();
+    const common = [
+      "--server",
+      serverSpec(),
+      "--base-url",
+      baseUrl,
+      "--api-key",
+      "test-key",
+      "--no-ollama",
+      "--no-stream",
+      "--db",
+      ":memory:",
+      "--max-steps",
+      "2",
+    ];
+
+    const run = await runReplCli(
+      [...common, "--session", "cli-e2e-repl-cost"],
+      [
+        { after: "you> ", send: "echo hi\n" },
+        { after: "you> ", send: "/cost\n" },
+        { after: "you> ", send: "/drift\n" },
+        { after: "you> ", send: "/exit\n" },
+      ],
+    );
+
+    expect(run.code, run.stderr).toBe(0);
+    // One tool call, costed from the catalog (the local integration is priced at zero).
+    expect(run.stdout).toContain("total: $0.000000 over 1 tool calls");
+    expect(run.stdout).toMatch(/fixture_fixture_echo: 1 calls, \$0\.\d{6}/);
+    // One observation is enough for a drift cell: the line names the tool, the window, the
+    // direction, and both deltas with their signs.
+    expect(run.stdout).toMatch(
+      /fixture_fixture_echo \[hour:\d{4}-\d{2}-\d{2}T\d{2}\] stable: failure \+0\.0pp, latency \+0ms/,
+    );
+
+    // With no tool call at all, `/cost` says there is no usage — not "$0.000000 over 0".
+    model = new StubModelServer({ respond: () => ({ text: "hello" }) });
+    const quietUrl = await model.start();
+    const quiet = await runReplCli(
+      [
+        "--server",
+        serverSpec(),
+        "--base-url",
+        quietUrl,
+        "--api-key",
+        "test-key",
+        "--no-ollama",
+        "--no-stream",
+        "--db",
+        ":memory:",
+        "--max-steps",
+        "1",
+        "--session",
+        "cli-e2e-repl-cost-empty",
+      ],
+      [
+        { after: "you> ", send: "hello\n" },
+        { after: "you> ", send: "/cost\n" },
+        { after: "you> ", send: "/drift\n" },
+        { after: "you> ", send: "/exit\n" },
+      ],
+    );
+    expect(quiet.code, quiet.stderr).toBe(0);
+    expect(quiet.stdout).toContain("(no usage yet)");
+    // No observations means no metric cells, so the drift surface has its own empty sentence.
+    expect(quiet.stdout).toContain("(no drift data yet)");
+  }, 60_000);
+
   it("persists the conversation with --history and restores it on the next run", async () => {
     // Help: "`--history <file>` Persist/restore the conversation (JSON)". The restore path
     // had no test, so a REPL that dropped it would lose every session silently.
