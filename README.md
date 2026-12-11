@@ -178,7 +178,9 @@ do nothing at all in the REPL.)
   reports what it left unmet or just unblocked. The list lives in the run's store,
   so `--db` makes it outlive the run and a resumed run reads the same plan; it is
   the shared state that makes multi-step orchestration legible
-  (`docs/archetypes/orchestrator-agent.md`).
+  (`docs/archetypes/orchestrator-agent.md`). Ids are unique across the sessions
+  sharing a store (a second session's plan does not overwrite the first's), and an
+  update only touches the calling session's tasks.
 - **Orchestration modes.** `--mode <name>` names the coordination pattern instead
   of leaving it to the model, and implies the tools it needs. `coordinate` (a
   supervisor: delegate the independent parts, then synthesise one answer), `route`

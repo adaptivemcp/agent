@@ -96,7 +96,8 @@ export function taskView(task: Task): TaskView {
  */
 export function openTasks(store: Store, session: string): Task[] {
   return (store.getTasks?.(session) ?? []).filter(
-    (task) => task.status === "pending" || task.status === "in_progress" || task.status === "blocked",
+    (task) =>
+      task.status === "pending" || task.status === "in_progress" || task.status === "blocked",
   );
 }
 
@@ -138,12 +139,19 @@ export function tasksToolset(options: TasksOptions): Toolset {
   /** The tasks that may start now: pending, every dependency completed. */
   const readyOf = (store: Store): Task[] => store.readyTasks?.(session) ?? [];
 
-  /** A readable id: `t1`, `t2`, … skipping anything already taken. */
+  /**
+   * A readable id: `t1`, `t2`, … skipping anything already taken.
+   *
+   * The check is **store-wide**, not session-wide. `tasks.id` is the table's key, so a
+   * store shared by several sessions (a `--db` reused across runs) would otherwise hand
+   * session B its own `t1`, and `INSERT OR REPLACE` would overwrite session A's task —
+   * silently emptying a list the other run is still working from.
+   */
   const nextId = (store: Store): string => {
     const taken = new Set(tasksOf(store).map((task) => task.id));
     for (let n = taken.size + 1; ; n += 1) {
       const candidate = `t${n}`;
-      if (!taken.has(candidate)) return candidate;
+      if (!taken.has(candidate) && !store.getTask?.(candidate)) return candidate;
     }
   };
 
@@ -205,7 +213,11 @@ export function tasksToolset(options: TasksOptions): Toolset {
           inputSchema: {
             type: "object",
             properties: {
-              status: { type: "string", enum: [...TASK_STATUSES], description: "Only this status." },
+              status: {
+                type: "string",
+                enum: [...TASK_STATUSES],
+                description: "Only this status.",
+              },
               assignee: { type: "string", description: "Only this assignee." },
               ready: {
                 type: "boolean",
@@ -270,7 +282,10 @@ export function tasksToolset(options: TasksOptions): Toolset {
 
     const existing = tasksOf(store);
     if (existing.length >= MAX_TASKS) {
-      return { ok: false, error: `this session already has ${MAX_TASKS} tasks; finish or cancel some first` };
+      return {
+        ok: false,
+        error: `this session already has ${MAX_TASKS} tasks; finish or cancel some first`,
+      };
     }
 
     const task: Task = {
@@ -344,6 +359,20 @@ export function tasksToolset(options: TasksOptions): Toolset {
     const store = openStore();
     if (!store) return noStore();
     if (!store.updateTask) return missing("updateTask");
+
+    // The store looks a task up by bare id, and ids are unique per *store*, not per
+    // session: refuse another session's task rather than moving it. Check-then-act is
+    // safe here — both store calls are synchronous.
+    const existing = store.getTask?.(parsed.id);
+    if (existing && existing.sessionId !== session) {
+      const ids = tasksOf(store).map((task) => task.id);
+      return {
+        ok: false,
+        error:
+          `no task ${parsed.id} in this session` +
+          (ids.length > 0 ? `; known ids: ${ids.join(", ")}` : " (the list is empty)"),
+      };
+    }
 
     const updated = store.updateTask(parsed.id, parsed.patch);
     if (!updated) {
@@ -421,7 +450,8 @@ function readCreate(input: unknown): Parsed<{
 
   let dependsOn: string[] | undefined;
   if (object.dependsOn !== undefined) {
-    if (!Array.isArray(object.dependsOn)) return { error: "dependsOn must be an array of task ids" };
+    if (!Array.isArray(object.dependsOn))
+      return { error: "dependsOn must be an array of task ids" };
     const ids: string[] = [];
     for (const entry of object.dependsOn) {
       const id = readText(entry, "dependsOn entry");
@@ -441,7 +471,9 @@ function readCreate(input: unknown): Parsed<{
 }
 
 /** `tasks_list` input. */
-function readList(input: unknown): Parsed<{ status?: TaskStatus; assignee?: string; ready: boolean }> {
+function readList(
+  input: unknown,
+): Parsed<{ status?: TaskStatus; assignee?: string; ready: boolean }> {
   const object = asObject(input ?? {});
   if (typeof object === "string") return { error: object };
 

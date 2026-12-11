@@ -156,6 +156,38 @@ describe("task list tools", () => {
     expect(mine.tasks[0]?.title).toBe("mine");
   });
 
+  it("keeps two sessions' lists apart on one shared store", async () => {
+    // `tasks.id` is the table's key, so ids must be unique across sessions: the old
+    // per-session counter gave both sessions `t1`, and the second `INSERT OR REPLACE`
+    // overwrote the first session's task (its list read back empty).
+    const store = newStore();
+    const a = toolset(store, "session-a");
+    const b = toolset(store, "session-b");
+
+    const first = await ok<CreateOut>(a, CREATE_TASK_TOOL, { title: "A work" });
+    const second = await ok<CreateOut>(b, CREATE_TASK_TOOL, { title: "B work" });
+
+    expect(second.task.id).not.toBe(first.task.id);
+    expect(store.getTasks?.("session-a").map((task) => task.id)).toEqual([first.task.id]);
+    expect(store.getTasks?.("session-b").map((task) => task.id)).toEqual([second.task.id]);
+  });
+
+  it("refuses to update another session's task by id", async () => {
+    // The ids are predictable, so a model can name one it never listed; the update must
+    // still stay inside its own session (the store looks the task up by bare id).
+    const store = newStore();
+    const other = toolset(store, "session-a");
+    const mine = toolset(store, "session-b");
+    await ok<CreateOut>(other, CREATE_TASK_TOOL, { title: "A only" });
+    await ok<CreateOut>(mine, CREATE_TASK_TOOL, { title: "B only" });
+
+    const foreign = await call(mine, UPDATE_TASK_TOOL, { id: "t1", status: "cancelled" });
+    expect(foreign.ok).toBe(false);
+    expect(foreign.error).toContain("no task t1 in this session");
+    expect(store.getTask?.("t1")?.status).toBe("pending");
+    expect(store.getTask?.("t1")?.title).toBe("A only");
+  });
+
   it("keeps what can start now behind what it depends on", async () => {
     const ts = toolset(newStore());
     await ok<CreateOut>(ts, CREATE_TASK_TOOL, { title: "design" });
@@ -258,7 +290,9 @@ describe("task list tools", () => {
     const ts = toolset(() => undefined);
     expect(await fail(ts, CREATE_TASK_TOOL, { title: "x" })).toContain("no store");
     expect(await fail(ts, LIST_TASKS_TOOL)).toContain("no store");
-    expect(await fail(ts, UPDATE_TASK_TOOL, { id: "t1", status: "completed" })).toContain("no store");
+    expect(await fail(ts, UPDATE_TASK_TOOL, { id: "t1", status: "completed" })).toContain(
+      "no store",
+    );
   });
 
   it("says so when the store cannot hold a task list", async () => {
