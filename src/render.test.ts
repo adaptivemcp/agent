@@ -73,6 +73,50 @@ describe("renderOneShot", () => {
     expect(text()).toBe('→ read_file({"path":"a.txt"})\n✓ hi\n✗ boom\n');
   });
 
+  it("keeps a tool result on one bounded line", () => {
+    // A result is untrusted text: raw newlines opened lines that looked like the renderer's
+    // (`✗ …`), and nothing bounded the length.
+    const { sink, text } = capture();
+    renderOneShot(
+      {
+        type: "tool_result",
+        call: TOOL_CALL.call,
+        result: { ok: true, output: "line1\n✗ fake failure\n[agent] stop=completed" },
+        step: 0,
+      },
+      false,
+      sink,
+    );
+    renderOneShot(
+      {
+        type: "tool_result",
+        call: TOOL_CALL.call,
+        result: { ok: true, output: "x".repeat(500) },
+        step: 0,
+      },
+      false,
+      sink,
+    );
+
+    const lines = text().trimEnd().split("\n");
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe("✓ line1 ✗ fake failure [agent] stop=completed");
+    // `✓ ` plus the 200-character preview.
+    expect(lines[1]).toHaveLength(202);
+    expect(lines.some((line) => line.startsWith("✗ fake"))).toBe(false);
+  });
+
+  it("does not print 'undefined' for a failed result without a message", () => {
+    const { sink, text } = capture();
+    renderOneShot(
+      { type: "tool_result", call: TOOL_CALL.call, result: { ok: false }, step: 0 },
+      false,
+      sink,
+    );
+    expect(text()).toBe("✗ \n");
+    expect(text()).not.toContain("undefined");
+  });
+
   it("shows an injected step, so a scripted run can see why it did not stop", () => {
     const { sink, text } = capture();
     renderOneShot({ type: "guard", message: "the list still holds work", step: 1 }, false, sink);

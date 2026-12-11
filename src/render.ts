@@ -11,6 +11,12 @@ export interface RenderSink {
   write(text: string): void;
 }
 
+/** Width of a tool call / result line. Both renderers cap the same way, so an untrusted tool
+ * result cannot open a line of its own (a `✗ …` line that looks like the renderer's) or flood a
+ * transcript. */
+const CALL_PREVIEW = 160;
+const RESULT_PREVIEW = 200;
+
 /** ANSI styling. Injected so a non-TTY (or a test) renders plain text. */
 export interface TextStyle {
   bold: (text: string) => string;
@@ -88,11 +94,17 @@ export function renderOneShot(
       break;
     }
     case "tool_call":
-      sink.write(`→ ${event.call.name}(${JSON.stringify(event.call.input ?? {})})\n`);
+      sink.write(
+        `→ ${event.call.name}(${preview(JSON.stringify(event.call.input ?? {}), CALL_PREVIEW)})\n`,
+      );
       break;
     case "tool_result":
+      // One bounded line, like the REPL: the raw value may contain newlines (a result could
+      // print its own `✗ …` line) or be unbounded. The full output stays on the event stream.
       sink.write(
-        event.result.ok ? `✓ ${stringify(event.result.output)}\n` : `✗ ${event.result.error}\n`,
+        event.result.ok
+          ? `✓ ${preview(stringify(event.result.output), RESULT_PREVIEW)}\n`
+          : `✗ ${preview(event.result.error ?? stringify(event.result.output), RESULT_PREVIEW)}\n`,
       );
       break;
     case "guard":
@@ -169,7 +181,7 @@ export function createReplRenderer(options: ReplRendererOptions): ReplRenderer {
         ensureNewline();
         output.write(
           color.dim(
-            `  → ${event.call.name}(${preview(JSON.stringify(event.call.input ?? {}), 160)})\n`,
+            `  → ${event.call.name}(${preview(JSON.stringify(event.call.input ?? {}), CALL_PREVIEW)})\n`,
           ),
         );
         break;
@@ -177,9 +189,9 @@ export function createReplRenderer(options: ReplRendererOptions): ReplRenderer {
         ensureNewline();
         output.write(
           event.result.ok
-            ? color.green(`  ✓ ${preview(stringify(event.result.output), 200)}\n`)
+            ? color.green(`  ✓ ${preview(stringify(event.result.output), RESULT_PREVIEW)}\n`)
             : color.red(
-                `  ✗ ${preview(event.result.error ?? stringify(event.result.output), 200)}\n`,
+                `  ✗ ${preview(event.result.error ?? stringify(event.result.output), RESULT_PREVIEW)}\n`,
               ),
         );
         break;
