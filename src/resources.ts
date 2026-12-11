@@ -72,10 +72,19 @@ export function resourcesPrompt(
   toolName = `${RESOURCES_SERVER}_${READ_RESOURCE_TOOL}`,
 ): string {
   if (resources.length === 0) return "";
-  const lines = resources.map((resource) => {
-    const label = oneLine(resource.name ?? resource.uri);
-    return `- ${label}: ${oneLine(resource.uri)}`;
-  });
+  // The index is one line per resource. A URI listed by two servers is the same document — the
+  // read path resolves it to the first owner — so it is named once, with that owner's label.
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  for (const resource of resources) {
+    if (seen.has(resource.uri)) continue;
+    seen.add(resource.uri);
+    const uri = oneLine(resource.uri);
+    // `??` kept an empty name, which rendered a line with no label (`- : file:///a.md`); a blank
+    // name is no name, so the URI is the label, like a resource that never had one.
+    const label = oneLine(resource.name ?? "") || uri;
+    lines.push(`- ${label}: ${uri}`);
+  }
   return [
     "Resources — documents the servers expose; read one before relying on it:",
     ...lines,

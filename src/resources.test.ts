@@ -70,6 +70,27 @@ describe("resources", () => {
     expect(prompt).toContain('"offset"/"limit"');
   });
 
+  it("names a repeated URI once and treats a blank name as absent", () => {
+    // Two servers can list the same document (the read path resolves it to the first owner), so
+    // the index listed it twice with two labels; and `name ?? uri` kept "", which rendered a line
+    // with no label at all.
+    const prompt = resourcesPrompt([
+      { uri: "file:///shared.md", name: "", serverName: "one" },
+      { uri: "file:///a.md", name: "   ", serverName: "one" },
+      { uri: "file:///shared.md", name: "shared (two)", serverName: "two" },
+      { uri: "file:///b.md", name: "b", serverName: "two" },
+    ]);
+
+    expect(prompt.split("\n")).toEqual([
+      "Resources — documents the servers expose; read one before relying on it:",
+      "- file:///shared.md: file:///shared.md",
+      "- file:///a.md: file:///a.md",
+      "- b: file:///b.md",
+      `Read one with ${RESOURCES_SERVER}_${READ_RESOURCE_TOOL} {"uri": "<uri>"}; "offset"/"limit" (characters) read part of it.`,
+    ]);
+    expect(prompt).not.toContain("- :");
+  });
+
   it("keeps a server-supplied name on one line", () => {
     // The index is one line per resource. A newline in a name put the rest of it on its own
     // prompt line, where it reads like a line the host wrote.
