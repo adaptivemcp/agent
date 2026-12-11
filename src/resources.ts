@@ -51,6 +51,17 @@ export async function listAllResources(toolsets: ResourceToolset[]): Promise<Con
   return resources;
 }
 
+/**
+ * One line, whatever the server sent.
+ *
+ * A resource name (or URI) is untrusted server content, and a newline in it would put the rest
+ * of the text on its own prompt line — indistinguishable from a line the host wrote. The index
+ * is documented as one line per resource, so control whitespace is collapsed instead.
+ */
+function oneLine(text: string): string {
+  return text.replace(/[\r\n\t]+/g, " ").trim();
+}
+
 /** The prompt-side index: one line per resource, plus how to read one. */
 export function resourcesPrompt(
   resources: ContextResource[],
@@ -58,8 +69,8 @@ export function resourcesPrompt(
 ): string {
   if (resources.length === 0) return "";
   const lines = resources.map((resource) => {
-    const label = resource.name ?? resource.uri;
-    return `- ${label}: ${resource.uri}`;
+    const label = oneLine(resource.name ?? resource.uri);
+    return `- ${label}: ${oneLine(resource.uri)}`;
   });
   return [
     "Resources — documents the servers expose; read one before relying on it:",
