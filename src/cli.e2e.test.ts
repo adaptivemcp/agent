@@ -925,6 +925,52 @@ describe("cli, end to end and offline", () => {
     expect(run.stdout).toContain("fixture_fixture_deploy: risk high");
   }, 30_000);
 
+  it("renders /graph as the session tree, and /decoding-report's empty state", async () => {
+    // `/graph` is `runtime.graphView()`: turn roots with their tool calls nested beneath.
+    // `/decoding-report` is `decodingReport()`, whose empty sentence differs from the REPL's
+    // wiring message — the distinction a dropped callback would expose.
+    model = new StubModelServer({
+      toolName: "fixture_fixture_echo",
+      toolInput: { text: "hi" },
+      finalText: "done",
+    });
+    const baseUrl = await model.start();
+    const run = await runReplCli(
+      [
+        "--server",
+        serverSpec(),
+        "--base-url",
+        baseUrl,
+        "--api-key",
+        "test-key",
+        "--no-ollama",
+        "--no-stream",
+        "--db",
+        ":memory:",
+        "--max-steps",
+        "2",
+        "--session",
+        "cli-e2e-repl-graph",
+      ],
+      [
+        { after: "you> ", send: "/graph\n" },
+        { after: "you> ", send: "echo hi\n" },
+        { after: "you> ", send: "/graph\n" },
+        { after: "you> ", send: "/decoding-report\n" },
+        { after: "you> ", send: "/exit\n" },
+      ],
+    );
+
+    expect(run.code, run.stderr).toBe(0);
+    // Before any call there is no graph, and the command says so.
+    expect(run.stdout).toContain("(no graph yet)");
+    // After one turn: its root, then the executed tool indented beneath it, both timed.
+    expect(run.stdout).toMatch(/✓ agent_turn_0 \d+ms/);
+    expect(run.stdout).toMatch(/ {2}✓ fixture_fixture_echo \d+ms/);
+    // No learned decoding profile applies yet, so the report has its own empty sentence.
+    expect(run.stdout).toContain("(no decoding telemetry yet)");
+  }, 30_000);
+
   it("persists the conversation with --history and restores it on the next run", async () => {
     // Help: "`--history <file>` Persist/restore the conversation (JSON)". The restore path
     // had no test, so a REPL that dropped it would lose every session silently.
