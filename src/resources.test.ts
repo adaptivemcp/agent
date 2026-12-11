@@ -210,6 +210,39 @@ describe("resources", () => {
     expect(lists).toBe(2);
   });
 
+  it("refuses an offset past the end instead of returning an empty success", async () => {
+    // The clamp returned `ok: true` with "" for any offset, so an overshoot was indistinguishable
+    // from an empty resource. The boundary offset (exactly the length) is still an empty read.
+    const toolsetUnderTest = resourcesToolset([
+      toolset("srv", { "file:///a.md": "0123456789", "file:///e.md": "" }),
+    ]);
+
+    const past = await toolsetUnderTest.callTool(READ_RESOURCE_TOOL, {
+      uri: "file:///a.md",
+      offset: 99,
+    });
+    expect(past.ok).toBe(false);
+    expect(past.error).toBe('offset 99 is past the end of "file:///a.md" (10 characters)');
+
+    const boundary = await toolsetUnderTest.callTool(READ_RESOURCE_TOOL, {
+      uri: "file:///a.md",
+      offset: 10,
+    });
+    expect(boundary).toEqual({ ok: true, output: "" });
+
+    // An empty resource is readable at offset 0, not "past its end".
+    expect(await toolsetUnderTest.callTool(READ_RESOURCE_TOOL, { uri: "file:///e.md" })).toEqual({
+      ok: true,
+      output: "",
+    });
+    const emptyPast = await toolsetUnderTest.callTool(READ_RESOURCE_TOOL, {
+      uri: "file:///e.md",
+      offset: 3,
+    });
+    expect(emptyPast.ok).toBe(false);
+    expect(emptyPast.error).toContain("(0 characters)");
+  });
+
   it("validates the arguments and rejects unknown tools", async () => {
     const toolsetUnderTest = resourcesToolset([toolset("srv", { "file:///a.md": "x" })]);
 

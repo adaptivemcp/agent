@@ -171,6 +171,16 @@ export function resourcesToolset(toolsets: ResourceToolset[]): Toolset {
       }
       if (text === undefined) return { ok: false, error: `cannot read "${args.uri}"` };
 
+      // An offset past the end is not "an empty read": the clamp returned `ok: true` with "" and
+      // no explanation, so a model that overshot (or a `limit`/`offset` mix-up) could not tell an
+      // empty result from a resource that has nothing at that position. The boundary offset —
+      // exactly the length — is still a legitimate empty read.
+      if (offset > text.length) {
+        return {
+          ok: false,
+          error: `offset ${offset} is past the end of "${args.uri}" (${text.length} characters)`,
+        };
+      }
       const start = Math.min(offset, text.length);
       const end = typeof limit === "number" ? Math.min(start + limit, text.length) : text.length;
       let slice = text.slice(start, end);
