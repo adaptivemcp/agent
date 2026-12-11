@@ -1100,6 +1100,75 @@ describe("cli, end to end and offline", () => {
     expect(run.stdout).toMatch(/decisions=1\b/);
   }, 30_000);
 
+  it("reads the decision model from $SYSTEM1_MODEL when the flag is absent", async () => {
+    // `openAiBackendFor`: "model from --system1-model else $SYSTEM1_MODEL, no guessed default".
+    // The flag path is covered; the env fallback is what makes a repeatable run one variable.
+    const stub = new StubModelServer({
+      respond: (request) => {
+        const decision = request.messages.some((message) =>
+          (message.content ?? "").includes("You are a decision engine"),
+        );
+        return decision
+          ? {
+              text: JSON.stringify({
+                answers: {
+                  decoding: {
+                    type: "choice",
+                    choice: "balanced",
+                    probabilities: { balanced: 0.9 },
+                    confidence: 0.9,
+                  },
+                },
+              }),
+            }
+          : { text: "done" };
+      },
+    });
+    model = stub;
+    const baseUrl = await stub.start();
+
+    const run = await runCli(
+      [
+        "--system1",
+        "--system1-backend",
+        "openai",
+        // deliberately no --system1-model
+        "--prompt",
+        "say hi",
+        "--server",
+        serverSpec(),
+        "--base-url",
+        baseUrl,
+        "--api-key",
+        "test-key",
+        "--no-ollama",
+        "--no-stream",
+        "--db",
+        ":memory:",
+        "--session",
+        "cli-e2e-system1-env-model",
+        "--max-steps",
+        "1",
+      ],
+      {
+        SYSTEM1_BASE_URL: baseUrl,
+        SYSTEM1_API_KEY: "test-key",
+        SYSTEM1_MODEL: "fixture-decision",
+      },
+    );
+
+    expect(run.code, run.stderr).toBe(0);
+    const decisionPrompts = stub.requests.filter((request) =>
+      request.messages.some((message) =>
+        (message.content ?? "").includes("You are a decision engine"),
+      ),
+    );
+    expect(decisionPrompts).toHaveLength(1);
+    // The env value is the model the backend asked for, not a guessed default.
+    expect(decisionPrompts[0]?.model).toBe("fixture-decision");
+    expect(run.stdout).toMatch(/decisions=1\b/);
+  }, 30_000);
+
   it("accounts for decision calls the same way in the summary and in /decision", async () => {
     // `decisionCallSummary()` is the one format both surfaces print (#73's twin: a decision
     // is the run's own model call made outside the tool loop, so no tool telemetry sees it).
