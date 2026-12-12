@@ -17,6 +17,8 @@ cd "$(dirname "$0")/.."
 run_verify() {
   pnpm install --frozen-lockfile
   pnpm lint
+  # The tree is formatted, so the documented command is finally true and drift cannot come back.
+  pnpm format:check
   pnpm typecheck
   pnpm build
   pnpm test

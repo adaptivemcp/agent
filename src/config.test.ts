@@ -39,7 +39,10 @@ describe("config", () => {
       command: "npx",
       args: ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"],
     });
-    expect(parseServers(["a=cmd --x", "b=cmd2"]).map((server) => server.serverName)).toEqual(["a", "b"]);
+    expect(parseServers(["a=cmd --x", "b=cmd2"]).map((server) => server.serverName)).toEqual([
+      "a",
+      "b",
+    ]);
   });
 
   it("rejects malformed server specs", () => {

@@ -6,7 +6,7 @@
 
 The agent learns from every tool execution: a call recorded as a success feeds
 the failure-rate, insight, routing, and drift signals. But many MCP servers (for
-example QueryCleaner/QC) report *logical* failures **in-band** — a successful
+example QueryCleaner/QC) report _logical_ failures **in-band** — a successful
 transport result whose JSON payload carries `status: "error"` — instead of the
 protocol-level `isError` flag. Treating the transport's `ok` as the truth
 recorded those denials as successes, corrupting everything derived from them.
@@ -14,8 +14,8 @@ recorded those denials as successes, corrupting everything derived from them.
 ## Decision
 
 Add a **result-classification seam** in `@adaptivemcp/thin-client`
-(`ThinClientOptions.classifyResult`), applied on each attempt *before* the
-outcome is recorded and *before* the retry decision, plus an
+(`ThinClientOptions.classifyResult`), applied on each attempt _before_ the
+outcome is recorded and _before_ the retry decision, plus an
 `envelopeClassifier()` helper for the common status/error shape (object **or**
 JSON-string payloads). The agent wires `envelopeClassifier()` in by default.
 

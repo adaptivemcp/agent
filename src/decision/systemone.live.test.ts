@@ -57,23 +57,21 @@ describe.skipIf(!enabled)("OpenAiSystemOneBackend (live, opt-in)", () => {
     up = await reachable();
   }, 10_000);
 
-  it(
-    "coerces a live chat reply into a SystemOneResponse",
-    async ({ skip }) => {
-      if (!up) skip();
-      const backend = new OpenAiSystemOneBackend({
-        model,
-        baseURL,
-        apiKey,
-      });
+  it("coerces a live chat reply into a SystemOneResponse", async ({ skip }) => {
+    if (!up) skip();
+    const backend = new OpenAiSystemOneBackend({
+      model,
+      baseURL,
+      apiKey,
+    });
 
-      const res: SystemOneResponse = await backend.answer({ note: "live probe" }, QUESTIONS);
+    const res: SystemOneResponse = await backend.answer({ note: "live probe" }, QUESTIONS);
 
-      expect(res.answers.route).toBeDefined();
-      expect(["fast", "safe"]).toContain(res.answers.route?.type === "choice" ? res.answers.route.choice : "");
-      expect(res.usage.input_tokens).toBeGreaterThanOrEqual(0);
-      expect(res.usage.output_tokens).toBeGreaterThanOrEqual(0);
-    },
-    30_000,
-  );
+    expect(res.answers.route).toBeDefined();
+    expect(["fast", "safe"]).toContain(
+      res.answers.route?.type === "choice" ? res.answers.route.choice : "",
+    );
+    expect(res.usage.input_tokens).toBeGreaterThanOrEqual(0);
+    expect(res.usage.output_tokens).toBeGreaterThanOrEqual(0);
+  }, 30_000);
 });

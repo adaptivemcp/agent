@@ -183,7 +183,9 @@ export function decideTrust(
     if (entry?.status === "blocked") {
       withheld.push({
         skill,
-        reason: entry.note ? `blocked by the trust record (${entry.note})` : "blocked by the trust record",
+        reason: entry.note
+          ? `blocked by the trust record (${entry.note})`
+          : "blocked by the trust record",
       });
     } else if (entry?.status === "trusted") {
       trusted.push(skill);

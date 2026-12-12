@@ -83,8 +83,10 @@ await runAgent({
     if (event.type === "decoding_applied") {
       console.log(`· applied decoding ${JSON.stringify(event.params)}`);
     }
-    if (event.type === "tool_call") console.log(`→ ${event.call.name}(${JSON.stringify(event.call.input)})`);
-    if (event.type === "tool_result") console.log(event.result.ok ? "✓ ok" : `✗ ${event.result.error}`);
+    if (event.type === "tool_call")
+      console.log(`→ ${event.call.name}(${JSON.stringify(event.call.input)})`);
+    if (event.type === "tool_result")
+      console.log(event.result.ok ? "✓ ok" : `✗ ${event.result.error}`);
     if (event.type === "assistant_text") console.log(event.text);
   },
 });
@@ -92,7 +94,9 @@ await runAgent({
 console.log("\n=== derived tools-metadata ===");
 console.log(runtime.toolsMetadata());
 
-const decoding = runtime.suggestDecoding("deploy_service", LLAMA_CPP_CAPABILITIES, { serverName: "demo" });
+const decoding = runtime.suggestDecoding("deploy_service", LLAMA_CPP_CAPABILITIES, {
+  serverName: "demo",
+});
 console.log("\n=== decoding suggestion ===");
 console.log(decoding ? JSON.stringify(decoding, null, 2) : "(no recommendation yet)");
 

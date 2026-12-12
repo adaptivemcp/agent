@@ -2,7 +2,15 @@ import { generateText, streamText, dynamicTool, jsonSchema, stepCountIs } from "
 import type { LanguageModel, ModelMessage, ToolSet } from "ai";
 import { createOpenAI } from "@ai-sdk/openai";
 import type { ModelCapabilities } from "@adaptivemcp/spec";
-import type { ChatMessage, ChatModel, ChatParams, ChatStep, ModelPricing, ToolCall, ToolSpec } from "../types.js";
+import type {
+  ChatMessage,
+  ChatModel,
+  ChatParams,
+  ChatStep,
+  ModelPricing,
+  ToolCall,
+  ToolSpec,
+} from "../types.js";
 
 /**
  * The knobs this adapter can actually forward to `generateText`/`streamText`.
@@ -58,7 +66,11 @@ export class AiSdkModel implements ChatModel {
     this.pricing = pricing;
   }
 
-  async step(messages: ChatMessage[], tools: ToolSpec[], params: ChatParams = {}): Promise<ChatStep> {
+  async step(
+    messages: ChatMessage[],
+    tools: ToolSpec[],
+    params: ChatParams = {},
+  ): Promise<ChatStep> {
     const prompt = toAiSdkPrompt(messages);
     const result = await generateText({
       model: this.model,
@@ -178,7 +190,10 @@ function toChatStep(
  * a `system` message. Pull every system message out of the conversation and
  * join them; the rest become the `messages` array.
  */
-function toAiSdkPrompt(messages: ChatMessage[]): { instructions?: string; messages: ModelMessage[] } {
+function toAiSdkPrompt(messages: ChatMessage[]): {
+  instructions?: string;
+  messages: ModelMessage[];
+} {
   const system: string[] = [];
   const out: ModelMessage[] = [];
   for (const message of messages) {
@@ -192,11 +207,17 @@ function toAiSdkPrompt(messages: ChatMessage[]): { instructions?: string; messag
     }
     if (message.role === "assistant") {
       const parts: Array<
-        { type: "text"; text: string } | { type: "tool-call"; toolCallId: string; toolName: string; input: unknown }
+        | { type: "text"; text: string }
+        | { type: "tool-call"; toolCallId: string; toolName: string; input: unknown }
       > = [];
       if (message.content) parts.push({ type: "text", text: message.content });
       for (const call of message.toolCalls ?? []) {
-        parts.push({ type: "tool-call", toolCallId: call.id, toolName: call.name, input: call.input });
+        parts.push({
+          type: "tool-call",
+          toolCallId: call.id,
+          toolName: call.name,
+          input: call.input,
+        });
       }
       out.push({ role: "assistant", content: parts });
       continue;

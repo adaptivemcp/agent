@@ -1,10 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
-  assembleContext,
-  contextSummary,
-  estimateTokens,
-  type ContextSection,
-} from "./context.js";
+import { assembleContext, contextSummary, estimateTokens, type ContextSection } from "./context.js";
 
 function section(overrides: Partial<ContextSection> & { id: string }): ContextSection {
   return {
@@ -141,10 +136,10 @@ describe("context assembly", () => {
 
     expect(context.sections).toEqual([]);
     expect(context.text).toBe("");
-    expect(context.dropped).toEqual([{ id: "base", kind: "base", tokens: 100, reason: "total-budget" }]);
-    expect(contextSummary(context)).toBe(
-      " context=0tok(est) context_budget=10 context_dropped=1",
-    );
+    expect(context.dropped).toEqual([
+      { id: "base", kind: "base", tokens: 100, reason: "total-budget" },
+    ]);
+    expect(contextSummary(context)).toBe(" context=0tok(est) context_budget=10 context_dropped=1");
   });
 
   it("removes nothing when no budget is set", () => {

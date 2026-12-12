@@ -101,7 +101,13 @@ describe("skill trust", () => {
       const record: TrustRecord = {
         version: 1,
         entries: [
-          { name: "deploy", hash: skillHash(skill)!, status: "blocked", note: "exfil rule", at: "now" },
+          {
+            name: "deploy",
+            hash: skillHash(skill)!,
+            status: "blocked",
+            note: "exfil rule",
+            at: "now",
+          },
         ],
       };
 

@@ -22,7 +22,10 @@ export interface StdioToolsetOptions {
 export class StdioToolset implements ResourceToolset {
   private client: Client | undefined;
 
-  constructor(readonly serverName: string, private readonly options: StdioToolsetOptions) {}
+  constructor(
+    readonly serverName: string,
+    private readonly options: StdioToolsetOptions,
+  ) {}
 
   private async connect(): Promise<Client> {
     if (this.client) return this.client;
@@ -85,7 +88,10 @@ export class StdioToolset implements ResourceToolset {
     return tools.map((tool: Tool) => ({
       name: tool.name,
       description: tool.description,
-      inputSchema: (tool.inputSchema ?? { type: "object", properties: {} }) as Record<string, unknown>,
+      inputSchema: (tool.inputSchema ?? { type: "object", properties: {} }) as Record<
+        string,
+        unknown
+      >,
       serverName: this.serverName,
       annotations: tool.annotations as Record<string, unknown> | undefined,
     }));
@@ -101,7 +107,11 @@ export class StdioToolset implements ResourceToolset {
     })) as unknown as CallToolResult;
     const output = extractOutput(result);
     if (result.isError) {
-      return { ok: false, output, error: typeof output === "string" ? output : "tool returned an error" };
+      return {
+        ok: false,
+        output,
+        error: typeof output === "string" ? output : "tool returned an error",
+      };
     }
     return { ok: true, output };
   }

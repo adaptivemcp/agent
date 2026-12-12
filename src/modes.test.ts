@@ -63,7 +63,9 @@ describe("orchestration modes", () => {
 
   describe("the `tasks` stop guard", () => {
     it("says nothing when the run has no store", () => {
-      expect(tasksStopGuard({ store: () => undefined, session: "s1" })({ step: 0, messages: [] })).toBeUndefined();
+      expect(
+        tasksStopGuard({ store: () => undefined, session: "s1" })({ step: 0, messages: [] }),
+      ).toBeUndefined();
     });
 
     it("says nothing when nothing was planned", async () => {

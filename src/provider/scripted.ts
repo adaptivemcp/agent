@@ -19,7 +19,10 @@ export class ScriptedModel implements ChatModel {
   readonly name: string;
   private cursor = 0;
 
-  constructor(private readonly turns: ScriptedTurn[], name = "scripted") {
+  constructor(
+    private readonly turns: ScriptedTurn[],
+    name = "scripted",
+  ) {
     this.name = name;
   }
 

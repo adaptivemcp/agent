@@ -31,7 +31,8 @@ pnpm build         # tsc -> dist/
 pnpm typecheck     # tsc --noEmit
 pnpm test          # vitest (offline; scripted model + in-memory toolset)
 pnpm lint          # eslint
-pnpm format        # prettier --write (see the caveat below)
+pnpm format        # prettier --write (the tree is formatted; this is a no-op on a clean tree)
+pnpm format:check  # what the gate runs
 pnpm demo          # offline vertical slice: loop -> telemetry -> derived view
 pnpm dev           # interactive REPL (streaming, multi-turn)
 pnpm dev -- --prompt "..." --server "fs=npx ..."   # one-shot
@@ -115,12 +116,11 @@ so flags, catalog, MCP transport, loop, runtime and renderer are exercised
 together with no network. `tsconfig.json` excludes `src/testing/**`, so no fixture
 is ever built or published; the tests run them through `tsx`.
 
-**Formatting caveat.** `pnpm format` rewrites files you did not touch — the tree
-predates the current prettier's output for TS argument wrapping and for markdown
-(`*` bullets, `*emphasis*`), and **no prettier version in the declared range is
-clean** (#49). So run prettier on the files a change already touches, never as a
-blanket sweep: a blanket run buries the real change in cosmetic churn. The gates do not
-check formatting, so nothing will catch it for you.
+**Formatting is gated.** The tree was normalized once (2026-12-13, #49) and prettier is
+pinned to an exact version, so `pnpm format` is a no-op on a clean tree and
+`pnpm format:check` runs in `pnpm ci`. The mass reformat is listed in
+`.git-blame-ignore-revs`, so `git blame` skips it. Package-manager files
+(`pnpm-lock.yaml`, `pnpm-workspace.yaml`) are in `.prettierignore`: pnpm owns them.
 
 **Coverage gate.** `pnpm test:coverage` enforces ratcheted v8 thresholds
 (`vitest.config.ts`); `pnpm ci` runs it. Type-only modules and the CLI/REPL entry points

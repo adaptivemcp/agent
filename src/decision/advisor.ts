@@ -89,7 +89,8 @@ export interface SystemOneAdvisorOptions {
 }
 
 const DECODING_PROFILES: Record<DecodingProfileId, string> = {
-  deterministic: "Precise and repeatable; best when correctness matters or the task is error-prone.",
+  deterministic:
+    "Precise and repeatable; best when correctness matters or the task is error-prone.",
   balanced: "Even trade-off between precision and variety.",
   creative: "Varied phrasing; best for open-ended writing.",
 };

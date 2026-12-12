@@ -1,11 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { SystemOneAdvisor } from "./advisor.js";
 import type { DecisionCall } from "./advisor.js";
-import type {
-  DecisionBackend,
-  SystemOneQuestion,
-  SystemOneResponse,
-} from "./systemone.js";
+import type { DecisionBackend, SystemOneQuestion, SystemOneResponse } from "./systemone.js";
 
 class FakeBackend implements DecisionBackend {
   readonly id = "fake";
@@ -51,9 +47,19 @@ describe("SystemOneAdvisor", () => {
   it("distills model, tool-intent, and decoding from one System One call", async () => {
     const backend = new FakeBackend(
       response({
-        model: { type: "choice", choice: "beta", probabilities: { alpha: 0.1, beta: 0.8 }, confidence: 0.82 },
+        model: {
+          type: "choice",
+          choice: "beta",
+          probabilities: { alpha: 0.1, beta: 0.8 },
+          confidence: 0.82,
+        },
         use_tools: { type: "noul", noul: 0.95 },
-        tool: { type: "choice", choice: "deploy", probabilities: { search: 0.05, deploy: 0.95 }, confidence: 0.9 },
+        tool: {
+          type: "choice",
+          choice: "deploy",
+          probabilities: { search: 0.05, deploy: 0.95 },
+          confidence: 0.9,
+        },
         decoding: {
           type: "choice",
           choice: "deterministic",
@@ -82,7 +88,12 @@ describe("SystemOneAdvisor", () => {
     const backend = new FakeBackend(
       response({
         use_tools: { type: "noul", noul: 0.05 },
-        tool: { type: "choice", choice: "deploy", probabilities: { search: 0.5, deploy: 0.5 }, confidence: 0.9 },
+        tool: {
+          type: "choice",
+          choice: "deploy",
+          probabilities: { search: 0.5, deploy: 0.5 },
+          confidence: 0.9,
+        },
         decoding: {
           type: "choice",
           choice: "balanced",
