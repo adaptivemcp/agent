@@ -248,7 +248,17 @@ export function taskToolset(options: DelegationOptions): Toolset {
         };
       }
       const promise = start(task, sessionId, context)
-        .then((result) => options.notify?.(describeCompletion(task, result)))
+        .then((result) => {
+          // The notification is a convenience, not the result: the child's work is already in
+          // the store. A host callback that throws (a closed channel, a full queue) used to
+          // become an unhandled rejection — and a child that finished during `close()` rejected
+          // the shutdown it was awaited by. Best-effort, like `saveHistory`.
+          try {
+            options.notify?.(describeCompletion(task, result));
+          } catch {
+            // nothing to report: the result is available in the store either way
+          }
+        })
         .finally(() => running.delete(promise));
       running.add(promise);
       return {

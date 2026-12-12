@@ -169,6 +169,47 @@ describe("delegation", () => {
       expect(notifications[0]).toContain("clean");
     });
 
+    it("survives a notifier that throws, including during close()", async () => {
+      // The notification is a convenience: a host callback that throws (a closed channel) became
+      // an unhandled rejection, and a child finishing during shutdown rejected the `close()` that
+      // was awaiting it.
+      const rejections: unknown[] = [];
+      const onRejection = (reason: unknown): void => {
+        rejections.push(reason);
+      };
+      process.on("unhandledRejection", onRejection);
+
+      let finish: (() => void) | undefined;
+      const tools = toolset(
+        (_task, sessionId) =>
+          new Promise<SubagentResult>((resolve) => {
+            finish = () => resolve(completed(sessionId));
+          }),
+        {
+          notify: () => {
+            throw new Error("the notification channel is closed");
+          },
+        },
+      );
+
+      try {
+        const started = await tools.callTool(TASK_TOOL, {
+          description: "bg",
+          prompt: "go",
+          background: true,
+        });
+        expect(started.ok).toBe(true);
+
+        const closing = tools.close();
+        finish?.();
+        await expect(closing).resolves.toBeUndefined();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(rejections).toEqual([]);
+      } finally {
+        process.off("unhandledRejection", onRejection);
+      }
+    });
+
     it("bounds how many children run at once", async () => {
       const tools = toolset(() => new Promise<SubagentResult>(() => {}), { maxBackground: 2 });
 
