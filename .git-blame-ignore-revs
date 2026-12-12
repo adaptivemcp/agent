@@ -1,0 +1,8 @@
+# Formatting-only commits: `git blame` should skip them.
+#
+# Enable once per clone with:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+#
+# The tree was normalized to the pinned prettier (#49); every file was rewritten by the
+# formatter, so the change under any line is the commit before this one.
+e2f3adf960aa3f4b5464dad598390a96e2c1a3b6
