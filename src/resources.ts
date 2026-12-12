@@ -15,6 +15,7 @@
  * ordinary execution path: approval gate, telemetry, execution graph.
  */
 import type { McpToolResult, ResourceToolset, Toolset } from "./mcp/toolset.js";
+import { oneLine } from "./one-line.js";
 import type { ToolSpec } from "./types.js";
 
 /** Cap on what one read returns, so a huge resource cannot flood a context. */
@@ -60,21 +61,6 @@ export async function listAllResources(toolsets: ResourceToolset[]): Promise<Con
     }
   }
   return resources;
-}
-
-/**
- * One line, whatever the server sent.
- *
- * A resource name (or URI) is untrusted server content, and a newline in it would put the rest
- * of the text on its own prompt line — indistinguishable from a line the host wrote. The index
- * is documented as one line per resource, so control whitespace is collapsed instead.
- */
-function oneLine(text: string): string {
-  // Any Unicode line/paragraph separator ends a line for some consumer, not only `\n`/`\r`/
-  // `\t`: U+2028 in a resource name produced a second prompt line that read like one the host
-  // wrote (the regex used to cover only the ASCII controls). `\s` also covers the Unicode
-  // spaces (NBSP, em spaces, U+2028/9), and U+0085 (NEL) is outside it.
-  return text.replace(/[\s\u0085]+/g, " ").trim();
 }
 
 /** One index field, clipped: a single resource cannot fill the line by itself. */

@@ -27,6 +27,7 @@ import { join, resolve, sep } from "node:path";
 import { load as parseYaml } from "js-yaml";
 import type { McpToolResult, Toolset } from "./mcp/toolset.js";
 import type { ToolSpec } from "./types.js";
+import { oneLine } from "./one-line.js";
 
 /** The file that marks a directory as a skill. */
 export const SKILL_FILE = "SKILL.md";
@@ -214,7 +215,11 @@ export function skillsPrompt(skills: Skill[], toolName = "skills_read_skill"): s
     const members = skills.filter((skill) => skill.origin === level.origin);
     if (members.length === 0) continue;
     lines.push(`${level.label}:`);
-    for (const skill of members) lines.push(`- ${skill.name}: ${skill.description}`);
+    // A SKILL.md is a file in the working directory, so its name/description are content, not
+    // structure: a multi-line description added a line of its own to the system prompt, where it
+    // reads like something the host wrote.
+    for (const skill of members)
+      lines.push(`- ${oneLine(skill.name)}: ${oneLine(skill.description)}`);
   }
   lines.push(
     `Read one with ${toolName} {"skill": "<name>"}; its bundled files can be read with the same tool's "file" argument.`,
