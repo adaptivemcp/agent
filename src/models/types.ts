@@ -18,8 +18,11 @@ export interface ModelIntegration {
   /** Overrides the provider default (required for self-hosted endpoints). */
   baseURL?: string;
   /**
-   * Env var(s) holding the API key. An entry is only considered *available*
-   * when at least one is set (or when this is omitted, meaning no key needed).
+   * Env var(s) holding the API key. An entry is only considered *available* when at least one is
+   * set. Omitted means the endpoint needs no key, which is a real case only for
+   * `openai-compatible` (a local server); the SDK still receives the `not-needed` placeholder.
+   * A keyless `anthropic`/`google` entry is not available: those providers cannot authenticate
+   * without one.
    */
   apiKeyEnv?: string | string[];
   /** Router cost weight (1 = baseline). Default 1. */

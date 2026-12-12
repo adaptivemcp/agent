@@ -65,15 +65,21 @@ export function apiKeyFor(
 }
 
 /**
- * Whether an integration can be used: either it needs no key, or one of its
- * `apiKeyEnv` vars is set. The catalog filters on this so routing never picks a
- * model that would fail to authenticate.
+ * Whether an integration can be used: either it needs no key, or one of its `apiKeyEnv` vars is
+ * set. The catalog filters on this so routing never picks a model that would fail to authenticate.
+ *
+ * "Needs no key" is possible only for `openai-compatible`: a local server ignores the header, and
+ * `buildLanguageModel` supplies the documented `not-needed` placeholder the SDK insists on. The
+ * hosted providers cannot authenticate without a key, so a keyless `anthropic`/`google` entry is
+ * *not* available — advertising it meant `/models` listed a model whose first call failed with
+ * "API key is missing" instead of the catalog never offering it.
  */
 export function isAvailable(
   integration: ModelIntegration,
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
-  return apiKeyEnvNames(integration).length === 0 || apiKeyFor(integration, env) !== undefined;
+  if (apiKeyEnvNames(integration).length === 0) return integration.provider === "openai-compatible";
+  return apiKeyFor(integration, env) !== undefined;
 }
 
 function defaultCapabilities(provider: ModelProviderKind): ModelCapabilities {
@@ -91,8 +97,13 @@ function buildLanguageModel(integration: ModelIntegration, apiKey?: string): Lan
   switch (integration.provider) {
     case "openai-compatible":
       // Chat Completions, not the Responses API: local/OpenAI-compatible servers
-      // implement the former.
-      return createOpenAI({ baseURL: integration.baseURL, apiKey }).chat(integration.model);
+      // implement the former. A keyless entry is a local endpoint (the type allows it and
+      // `isAvailable` keeps it), but the SDK requires *some* key: the conventional placeholder,
+      // which the server ignores, is what makes "no key needed" true instead of failing the first
+      // call. Hosted entries always have a key, because `isAvailable` drops them otherwise.
+      return createOpenAI({ baseURL: integration.baseURL, apiKey: apiKey ?? "not-needed" }).chat(
+        integration.model,
+      );
     case "anthropic":
       return createAnthropic({ baseURL: integration.baseURL, apiKey })(integration.model);
     case "google":
@@ -118,5 +129,8 @@ export function createChatModel(
   // One key (or none) is the common case; several become a key pool that fails
   // over between resources of the same model.
   if (keys.length <= 1) return build(keys[0]);
-  return new PooledChatModel(keys.map((key) => build(key)), integration.id);
+  return new PooledChatModel(
+    keys.map((key) => build(key)),
+    integration.id,
+  );
 }

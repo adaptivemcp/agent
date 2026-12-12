@@ -33,6 +33,42 @@ describe("ModelCatalog", () => {
     expect(catalog.has("fast")).toBe(false);
   });
 
+  it("keeps a keyless openai-compatible entry and builds it", () => {
+    // A local server needs no key: the catalog lists it and `get` must not throw the SDK's
+    // "API key is missing" on the first use. Before this, `isAvailable` said yes and
+    // `createOpenAI` failed, so the two disagreed about the same entry.
+    const keyless: ModelIntegration = {
+      id: "local-keyless",
+      provider: "openai-compatible",
+      model: "fixture-tuned",
+      baseURL: "http://127.0.0.1:9999/v1",
+    };
+    const catalog = new ModelCatalog([keyless], {});
+
+    expect(catalog.has("local-keyless")).toBe(true);
+    expect(() => catalog.get("local-keyless")).not.toThrow();
+  });
+
+  it("does not offer a keyless hosted provider, which could never authenticate", () => {
+    // `anthropic`/`google` need a real key; listing them meant routing to a model whose first
+    // call failed instead of the catalog never offering it.
+    const keylessClaude: ModelIntegration = {
+      id: "claude-keyless",
+      provider: "anthropic",
+      model: "claude-x",
+    };
+    const keylessGemini: ModelIntegration = {
+      id: "gemini-keyless",
+      provider: "google",
+      model: "gemini-x",
+    };
+
+    expect(() => new ModelCatalog([keylessClaude], {})).toThrow(/no available models/);
+    expect(() => new ModelCatalog([keylessGemini], {})).toThrow(/no available models/);
+    const catalog = new ModelCatalog([keylessClaude, LOCAL], { LLAMA_API_KEY: "k" });
+    expect(catalog.has("claude-keyless")).toBe(false);
+  });
+
   it("throws when no integration is available", () => {
     expect(() => new ModelCatalog([FAST], {})).toThrow(/no available models/);
   });
