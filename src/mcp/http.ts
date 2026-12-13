@@ -14,6 +14,7 @@ import {
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { TOOLS_METADATA_EXTENSION } from "@adaptivemcp/spec";
 import type { ToolSpec } from "../types.js";
+import { listAllResources, listAllTools } from "./pagination.js";
 import { extractOutput } from "./stdio.js";
 import type { McpToolResult, ResourceToolset, ToolCallContext } from "./toolset.js";
 
@@ -214,7 +215,7 @@ export class HttpToolset implements ResourceToolset {
   }
 
   async listResources(): Promise<Array<{ uri: string; name?: string; mimeType?: string }>> {
-    const { resources } = await (await this.connect()).listResources();
+    const resources = await listAllResources(await this.connect());
     return resources.map((resource) => ({
       uri: resource.uri,
       name: resource.name,
@@ -231,7 +232,7 @@ export class HttpToolset implements ResourceToolset {
   }
 
   async listTools(): Promise<ToolSpec[]> {
-    const { tools } = await (await this.connect()).listTools();
+    const tools = await listAllTools(await this.connect());
     return tools.map((tool: Tool) => ({
       name: tool.name,
       description: tool.description,

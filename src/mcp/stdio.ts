@@ -3,6 +3,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import type { Tool, CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { TOOLS_METADATA_EXTENSION } from "@adaptivemcp/spec";
 import type { ToolSpec } from "../types.js";
+import { listAllResources, listAllTools } from "./pagination.js";
 import type { McpToolResult, ResourceToolset } from "./toolset.js";
 
 export interface StdioToolsetOptions {
@@ -80,7 +81,7 @@ export class StdioToolset implements ResourceToolset {
   /** List the server's resources (used to discover the tools-metadata resource). */
   async listResources(): Promise<Array<{ uri: string; name?: string; mimeType?: string }>> {
     const client = await this.connect();
-    const { resources } = await client.listResources();
+    const resources = await listAllResources(client);
     return resources.map((resource) => ({
       uri: resource.uri,
       name: resource.name,
@@ -100,7 +101,7 @@ export class StdioToolset implements ResourceToolset {
 
   async listTools(): Promise<ToolSpec[]> {
     const client = await this.connect();
-    const { tools } = await client.listTools();
+    const tools = await listAllTools(client);
     return tools.map((tool: Tool) => ({
       name: tool.name,
       description: tool.description,
