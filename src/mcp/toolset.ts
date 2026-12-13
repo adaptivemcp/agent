@@ -89,6 +89,10 @@ export class InMemoryToolset implements Toolset {
  * `_`, and two server names can sanitise the same way — so a collision gets a deterministic
  * numeric suffix. Keeping only the last route (the old behaviour) left the first tool listed
  * under a name that called a *different* tool.
+ *
+ * `close()` settles every toolset before it rethrows the first failure, so a host that releases
+ * resources when `close()` rejects is not leaving another server's connection open. A failure
+ * after the first is not silently swallowed either — the first one is the one reported.
  */
 export class AggregateToolset implements Toolset {
   readonly serverName = "aggregate";
@@ -140,7 +144,15 @@ export class AggregateToolset implements Toolset {
   }
 
   async close(): Promise<void> {
-    await Promise.all(this.toolsets.map((toolset) => toolset.close()));
+    // Settle every toolset before reporting a failure. `Promise.all` invoked them all but rejected
+    // on the first one, so a caller could not wait for the rest: at that moment the other close
+    // was still running, and a host that released resources on rejection left them open. A later
+    // failure is reported too (the first one), not swallowed.
+    const results = await Promise.allSettled(this.toolsets.map((toolset) => toolset.close()));
+    const failure = results.find(
+      (result): result is PromiseRejectedResult => result.status === "rejected",
+    );
+    if (failure) throw failure.reason;
   }
 }
 

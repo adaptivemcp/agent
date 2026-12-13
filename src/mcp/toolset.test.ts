@@ -85,4 +85,51 @@ describe("the aggregate toolset", () => {
     ]);
     expect(await aggregate.callTool("two_read", {})).toMatchObject({ ok: true, output: 2 });
   });
+
+  it("settles every toolset before reporting a close failure", async () => {
+    // `Promise.all` invoked every close but rejected on the first failure, so at that moment the
+    // other close was still running: a caller that released resources on rejection left it open.
+    const closed: string[] = [];
+    const broken = {
+      serverName: "broken",
+      listTools: async () => [],
+      callTool: async () => ({ ok: true as const }),
+      close: async () => {
+        closed.push("broken");
+        throw new Error("close failed");
+      },
+    };
+    const slow = {
+      serverName: "slow",
+      listTools: async () => [],
+      callTool: async () => ({ ok: true as const }),
+      close: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        closed.push("slow");
+      },
+    };
+    const aggregate = new AggregateToolset([broken, slow]);
+
+    await expect(aggregate.close()).rejects.toThrow("close failed");
+    expect(closed).toEqual(["broken", "slow"]);
+  });
+
+  it("closes every toolset and resolves when none fails", async () => {
+    const closed: string[] = [];
+    const one = {
+      serverName: "one",
+      listTools: async () => [],
+      callTool: async () => ({ ok: true as const }),
+      close: async () => void closed.push("one"),
+    };
+    const two = {
+      serverName: "two",
+      listTools: async () => [],
+      callTool: async () => ({ ok: true as const }),
+      close: async () => void closed.push("two"),
+    };
+
+    await new AggregateToolset([one, two]).close();
+    expect(closed).toEqual(["one", "two"]);
+  });
 });
