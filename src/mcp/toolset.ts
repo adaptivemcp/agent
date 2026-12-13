@@ -97,13 +97,28 @@ export class AggregateToolset implements Toolset {
   constructor(
     private readonly toolsets: Toolset[],
     private readonly namespaced = true,
+    /**
+     * Called when one server cannot list its tools, instead of failing the whole run. Omitted,
+     * the error propagates: a caller that needs every server (a test, a CLI with one server)
+     * should hear about it, while a host with several can continue and say what it lost. Same
+     * rule `listAllResources` documents for resources.
+     */
+    private readonly onListError?: (serverName: string, error: unknown) => void,
   ) {}
 
   async listTools(): Promise<ToolSpec[]> {
     const specs: ToolSpec[] = [];
     this.route.clear();
     for (const toolset of this.toolsets) {
-      for (const spec of await toolset.listTools()) {
+      let listed: ToolSpec[];
+      try {
+        listed = await toolset.listTools();
+      } catch (error) {
+        if (!this.onListError) throw error;
+        this.onListError(toolset.serverName, error);
+        continue;
+      }
+      for (const spec of listed) {
         const base = this.namespaced
           ? `${sanitize(toolset.serverName)}_${sanitize(spec.name)}`
           : spec.name;

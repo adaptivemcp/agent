@@ -16,6 +16,44 @@ describe("the aggregate toolset", () => {
     expect(await aggregate.callTool("a_b_c_2", {})).toMatchObject({ ok: true, output: "second" });
   });
 
+  it("skips a server that cannot list its tools when the caller can report it", async () => {
+    // One broken server (a missing binary, a crashed process) ended the whole run before any tool
+    // was usable, while the resource listing already tolerates it. With a reporter the healthy
+    // servers stay usable and the loss is named, not silent.
+    const healthy = new InMemoryToolset("files", [{ name: "read", handler: async () => "ok" }]);
+    const broken = {
+      serverName: "search",
+      listTools: async (): Promise<never> => {
+        throw new Error("spawn ENOENT");
+      },
+      callTool: async () => ({ ok: false as const }),
+      close: async () => {},
+    };
+    const skipped: string[] = [];
+    const aggregate = new AggregateToolset([healthy, broken], true, (server, error) => {
+      skipped.push(`${server}: ${(error as Error).message}`);
+    });
+
+    const names = (await aggregate.listTools()).map((spec) => spec.name);
+    expect(names).toEqual(["files_read"]);
+    expect(skipped).toEqual(["search: spawn ENOENT"]);
+    expect(await aggregate.callTool("files_read", {})).toMatchObject({ ok: true, output: "ok" });
+  });
+
+  it("still fails loudly without a reporter, so a single-server host hears about it", async () => {
+    const broken = {
+      serverName: "search",
+      listTools: async (): Promise<never> => {
+        throw new Error("spawn ENOENT");
+      },
+      callTool: async () => ({ ok: false as const }),
+      close: async () => {},
+    };
+    const aggregate = new AggregateToolset([broken]);
+
+    await expect(aggregate.listTools()).rejects.toThrow("spawn ENOENT");
+  });
+
   it("disambiguates two same-server tools that sanitise to one name", async () => {
     // A dot becomes `_`, so a server may legitimately expose both `read.file` and `read_file`.
     const toolset = new InMemoryToolset("fs", [

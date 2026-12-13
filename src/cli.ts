@@ -451,7 +451,14 @@ async function main(): Promise<void> {
       }),
     );
   }
-  const tools = new AggregateToolset(toolsetList);
+  // One broken server must not end a run that has others to talk to, the rule resource listing
+  // already follows — but the loss is stated rather than silent.
+  const tools = new AggregateToolset(toolsetList, true, (server, error) => {
+    console.warn(
+      `[tools] ${server} could not list its tools: ` +
+        `${error instanceof Error ? error.message : String(error)}; continuing without them`,
+    );
+  });
   if (args.verbose && skills.length > 0) {
     console.log(
       `[skills] ${skills.length} loaded: ` +
