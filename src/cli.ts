@@ -69,23 +69,35 @@ import { renderOneShot, stringify } from "./render.js";
 import type { AgentEvent, ChatMessage, ChatModel, ToolExecutionResult, ToolSpec } from "./types.js";
 
 async function main(): Promise<void> {
-  let args: CliArgs;
+  let flags: Partial<CliArgs>;
   try {
-    const flags = parseFlags(process.argv.slice(2));
-    const config = flags.config ? loadAgentConfig(flags.config) : {};
-    args = resolveArgs(flags, config);
+    flags = parseFlags(process.argv.slice(2));
   } catch (error) {
     console.error(`error: ${error instanceof Error ? error.message : String(error)}`);
     printHelp();
     process.exitCode = ExitCode.Usage;
     return;
   }
-  if (args.help) {
+  // `--help` and `--version` need no configuration. Loading the config first meant a missing or
+  // malformed file was the reason a person could not read the help that would tell them the path
+  // (or the key) was wrong — exit 2 with a config error instead of the usage text.
+  if (flags.help) {
     printHelp();
     return;
   }
-  if (args.version) {
+  if (flags.version) {
     console.log(packageVersion());
+    return;
+  }
+
+  let args: CliArgs;
+  try {
+    const config = flags.config ? loadAgentConfig(flags.config) : {};
+    args = resolveArgs(flags, config);
+  } catch (error) {
+    console.error(`error: ${error instanceof Error ? error.message : String(error)}`);
+    printHelp();
+    process.exitCode = ExitCode.Usage;
     return;
   }
 

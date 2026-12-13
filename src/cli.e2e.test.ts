@@ -414,6 +414,20 @@ describe("cli, end to end and offline", () => {
     );
   }, 30_000);
 
+  it("prints help and the version even when the config cannot be loaded", async () => {
+    // The config was read before `--help` was honoured, so a missing file (or a malformed key)
+    // made the escape hatch fail: exit 2 with a config error instead of the usage text that would
+    // have explained the problem.
+    const help = await runCli(["--help", "--config", "/nonexistent/agent.yaml"]);
+    expect(help.code).toBe(0);
+    expect(`${help.stdout}${help.stderr}`).not.toContain("could not read config");
+    expect(help.stdout).toContain("--config");
+
+    const version = await runCli(["--version", "--config", "/nonexistent/agent.yaml"]);
+    expect(version.code).toBe(0);
+    expect(version.stdout).toMatch(/^\d+\.\d+\.\d+/m);
+  });
+
   it("layers --config under the flags, and rejects what a config may not set", async () => {
     // Help: "`-c, --config <file>  Config file (YAML or JSON); flags override it`". The
     // layering is `defaults < config < flags` (`resolveArgs`), and the config's key set is a
