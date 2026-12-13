@@ -21,6 +21,12 @@ export interface StdioToolsetOptions {
  */
 export class StdioToolset implements ResourceToolset {
   private client: Client | undefined;
+  /**
+   * The connection attempt in flight. Without it, two concurrent first calls each ran
+   * `new Client(...).connect(...)`: the second overwrote `this.client` and the first was never
+   * closed — for stdio that means a second child process, orphaned.
+   */
+  private connecting: Promise<Client> | undefined;
 
   constructor(
     readonly serverName: string,
@@ -29,6 +35,16 @@ export class StdioToolset implements ResourceToolset {
 
   private async connect(): Promise<Client> {
     if (this.client) return this.client;
+    this.connecting ??= this.open();
+    try {
+      return await this.connecting;
+    } finally {
+      // A failed handshake must be retryable; a successful one left `client` set.
+      if (!this.client) this.connecting = undefined;
+    }
+  }
+
+  private async open(): Promise<Client> {
     const env: Record<string, string> = {};
     for (const [key, value] of Object.entries(process.env)) {
       if (value !== undefined) env[key] = value;
@@ -117,6 +133,16 @@ export class StdioToolset implements ResourceToolset {
   }
 
   async close(): Promise<void> {
+    const pending = this.connecting;
+    this.connecting = undefined;
+    if (pending) {
+      // A close during the handshake must still close the client it produced.
+      try {
+        await pending;
+      } catch {
+        // The handshake failed; there is nothing to close.
+      }
+    }
     await this.client?.close();
     this.client = undefined;
   }

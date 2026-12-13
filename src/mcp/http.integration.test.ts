@@ -27,6 +27,8 @@ describe("HttpToolset (streamable HTTP)", () => {
   let url: string;
   /** The `Authorization` header of every request the server saw, in order. */
   const seenAuthorization: Array<string | undefined> = [];
+  /** The JSON-RPC method of every request the server saw, in order. */
+  const seenMethods: string[] = [];
 
   beforeAll(async () => {
     http = createServer((req, res) => {
@@ -42,6 +44,8 @@ describe("HttpToolset (streamable HTTP)", () => {
         } catch {
           body = undefined;
         }
+        const method = (body as { method?: unknown } | undefined)?.method;
+        if (typeof method === "string") seenMethods.push(method);
         // Stateless: a fresh server + transport per request.
         const server = createEchoServer();
         const transport = new StreamableHTTPServerTransport({
@@ -81,6 +85,18 @@ describe("HttpToolset (streamable HTTP)", () => {
     expect(result.ok).toBe(true);
     expect(JSON.stringify(result.output)).toContain("hi");
 
+    await toolset.close();
+  });
+
+  it("handshakes once for two concurrent first calls", async () => {
+    // `connect()` cached only a finished client, so two concurrent first calls each built a
+    // transport and sent `initialize`; the second client overwrote the first, which was leaked.
+    const before = seenMethods.filter((method) => method === "initialize").length;
+    const toolset = new HttpToolset("http", { serverName: "http", url });
+
+    await Promise.all([toolset.listTools(), toolset.listTools()]);
+
+    expect(seenMethods.filter((method) => method === "initialize")).toHaveLength(before + 1);
     await toolset.close();
   });
 

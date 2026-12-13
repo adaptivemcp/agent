@@ -71,6 +71,12 @@ export class HttpToolset implements ResourceToolset {
    * could read each other's.
    */
   private readonly callCredentials = new AsyncLocalStorage<Record<string, unknown> | undefined>();
+  /**
+   * The connection attempt in flight. Without it, two concurrent first calls each built a
+   * transport and handshook: the second overwrote `this.client` and the first was leaked
+   * (never closed, and a second MCP session on the server).
+   */
+  private connecting: Promise<Client> | undefined;
   private readonly completions = new CompletionTracker();
 
   constructor(
@@ -80,6 +86,16 @@ export class HttpToolset implements ResourceToolset {
 
   private async connect(): Promise<Client> {
     if (this.client) return this.client;
+    this.connecting ??= this.open();
+    try {
+      return await this.connecting;
+    } finally {
+      // A failed handshake must be retryable; a successful one left `client` set.
+      if (!this.client) this.connecting = undefined;
+    }
+  }
+
+  private async open(): Promise<Client> {
     const transport = new StreamableHTTPClientTransport(new URL(this.options.url), {
       requestInit: this.options.headers ? { headers: this.options.headers } : undefined,
       fetch: async (input, init) => this.authorizedFetch(input, init),
@@ -259,6 +275,16 @@ export class HttpToolset implements ResourceToolset {
   }
 
   async close(): Promise<void> {
+    const pending = this.connecting;
+    this.connecting = undefined;
+    if (pending) {
+      // A close during the handshake must still close the client it produced.
+      try {
+        await pending;
+      } catch {
+        // The handshake failed; there is nothing to close.
+      }
+    }
     await this.client?.close();
     this.client = undefined;
   }
