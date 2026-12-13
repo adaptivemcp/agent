@@ -235,7 +235,9 @@ disables selection.
   `OAuthMiddleware` from `@adaptivemcp/thin-client`. The middleware resolves a
   token in `beforeCall`, `ThinClient` hands the credentials to the handler as
   part of its `ToolHandlerCallContext`, and `HttpToolset` injects them through a
-  custom `fetch`. A rejected token fails the call with `HTTP 401: …`, which
+  custom `fetch`, scoped to that call (`AsyncLocalStorage`) so a later
+  `listTools` or a context-less call does not inherit the previous call's
+  `Authorization` header. A rejected token fails the call with `HTTP 401: …`, which
   triggers a refresh — the _next_ call carries the fresh token, with no manual
   reconnect. Credentials are an HTTP concept: a stdio server authenticates
   through `env` at spawn. Covered end-to-end by

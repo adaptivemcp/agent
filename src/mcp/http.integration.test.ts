@@ -25,9 +25,12 @@ function createEchoServer(): McpServer {
 describe("HttpToolset (streamable HTTP)", () => {
   let http: Server;
   let url: string;
+  /** The `Authorization` header of every request the server saw, in order. */
+  const seenAuthorization: Array<string | undefined> = [];
 
   beforeAll(async () => {
     http = createServer((req, res) => {
+      seenAuthorization.push(req.headers.authorization);
       let raw = "";
       req.on("data", (chunk) => {
         raw += chunk;
@@ -77,6 +80,29 @@ describe("HttpToolset (streamable HTTP)", () => {
     const result = await toolset.callTool("echo", { text: "hi" });
     expect(result.ok).toBe(true);
     expect(JSON.stringify(result.output)).toContain("hi");
+
+    await toolset.close();
+  });
+
+  it("scopes a per-call credential to that call", async () => {
+    // The credential was an instance field, so it outlived its call: a later `listTools` and a
+    // `callTool` with no context both sent the previous call's `Authorization` header.
+    const toolset = new HttpToolset("http", { serverName: "http", url });
+    await toolset.listTools();
+    expect(seenAuthorization.at(-1)).toBeUndefined();
+
+    await toolset.callTool(
+      "echo",
+      { text: "hi" },
+      { credentials: { authorization: "Bearer alice" } },
+    );
+    expect(seenAuthorization.at(-1)).toBe("Bearer alice");
+
+    await toolset.listTools();
+    expect(seenAuthorization.at(-1)).toBeUndefined();
+
+    await toolset.callTool("echo", { text: "hi" });
+    expect(seenAuthorization.at(-1)).toBeUndefined();
 
     await toolset.close();
   });

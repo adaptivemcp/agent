@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import {
@@ -62,11 +63,14 @@ export interface HttpToolsetOptions {
 export class HttpToolset implements ResourceToolset {
   private client: Client | undefined;
   /**
-   * Credentials for the in-flight call, supplied by `callTool`. Read at request
-   * time (inside `fetch`) rather than bound at connect time, so a token
-   * refreshed by `OAuthMiddleware` applies immediately.
+   * Credentials for the in-flight call, supplied by `callTool` and read at request
+   * time (inside `fetch`), so a token refreshed by `OAuthMiddleware` applies
+   * immediately. Scoped with `AsyncLocalStorage`, not an instance field: the field
+   * let a credential outlive its call — a later `listTools` or a `callTool` with no
+   * context sent the previous call's `Authorization` header, and two calls in flight
+   * could read each other's.
    */
-  private credentials: Record<string, unknown> | undefined;
+  private readonly callCredentials = new AsyncLocalStorage<Record<string, unknown> | undefined>();
   private readonly completions = new CompletionTracker();
 
   constructor(
@@ -150,7 +154,7 @@ export class HttpToolset implements ResourceToolset {
       // Read the live credential per request: after a refresh, `header()` already returns
       // the new value, so only the retry needs the explicit override.
       const authorization = refreshed ?? this.options.auth?.header();
-      return fetch(target, withAuthorization(init, this.credentials, authorization));
+      return fetch(target, withAuthorization(init, this.callCredentials.getStore(), authorization));
     };
     const response = await send();
     const auth = this.options.auth;
@@ -225,37 +229,38 @@ export class HttpToolset implements ResourceToolset {
   }
 
   async callTool(name: string, input: unknown, context?: ToolCallContext): Promise<McpToolResult> {
-    // Auth first: `connect()` may perform the handshake, so the token has to be
-    // in place before we ask for a client.
-    if (context) this.credentials = context.credentials;
-    try {
-      const result = (await (
-        await this.connect()
-      ).callTool({
-        name,
-        arguments: (input ?? {}) as Record<string, unknown>,
-      })) as unknown as CallToolResult;
-      const output = extractOutput(result);
-      if (result.isError) {
-        return {
-          ok: false,
-          output,
-          error: typeof output === "string" ? output : "tool returned an error",
-        };
+    // One store per call, including the handshake `connect()` may perform: the credential must
+    // not outlive the call (a later `listTools` would send it) or be read by another call in
+    // flight. `run` is what carries it into the SDK's `fetch`.
+    return this.callCredentials.run(context?.credentials, async () => {
+      try {
+        const result = (await (
+          await this.connect()
+        ).callTool({
+          name,
+          arguments: (input ?? {}) as Record<string, unknown>,
+        })) as unknown as CallToolResult;
+        const output = extractOutput(result);
+        if (result.isError) {
+          return {
+            ok: false,
+            output,
+            error: typeof output === "string" ? output : "tool returned an error",
+          };
+        }
+        return { ok: true, output };
+      } catch (error) {
+        // Transport/HTTP failures are a failed tool result, not a throw: the
+        // execution loop does not catch, and auth middleware keys off the status
+        // (e.g. a 401) to refresh the token for the next attempt.
+        return { ok: false, error: httpErrorMessage(error) };
       }
-      return { ok: true, output };
-    } catch (error) {
-      // Transport/HTTP failures are a failed tool result, not a throw: the
-      // execution loop does not catch, and auth middleware keys off the status
-      // (e.g. a 401) to refresh the token for the next attempt.
-      return { ok: false, error: httpErrorMessage(error) };
-    }
+    });
   }
 
   async close(): Promise<void> {
     await this.client?.close();
     this.client = undefined;
-    this.credentials = undefined;
   }
 }
 
