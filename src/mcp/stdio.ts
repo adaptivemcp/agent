@@ -122,13 +122,32 @@ export class StdioToolset implements ResourceToolset {
   }
 }
 
-/** Prefer `structuredContent`; otherwise join text content parts. */
+/**
+ * Prefer `structuredContent`; otherwise collect the text the result carries.
+ *
+ * Two shapes used to collapse to `undefined` and reach the model as an empty tool message that
+ * still said `isError: false`: an **embedded resource** with `text` (the text was right there and
+ * discarded) and a result made only of non-text parts (an image, audio, a blob), which was
+ * indistinguishable from a call that genuinely returned nothing. A counted marker names the parts
+ * so the model knows something came back that it cannot see; an empty `content` array is still
+ * `undefined`, because that is a real empty result.
+ */
 export function extractOutput(result: CallToolResult): unknown {
   if (result.structuredContent !== undefined) return result.structuredContent;
-  const texts = result.content
-    .filter((part): part is { type: "text"; text: string } => part.type === "text")
-    .map((part) => part.text);
-  if (texts.length === 0) return undefined;
+  const texts: string[] = [];
+  const other = new Set<string>();
+  for (const part of result.content ?? []) {
+    if (part.type === "text") texts.push(part.text);
+    else if (
+      part.type === "resource" &&
+      "text" in part.resource &&
+      typeof part.resource.text === "string"
+    ) {
+      texts.push(part.resource.text);
+    } else other.add(part.type);
+  }
   if (texts.length === 1) return texts[0];
-  return texts;
+  if (texts.length > 1) return texts;
+  if (other.size > 0) return `[non-text content: ${[...other].join(", ")}]`;
+  return undefined;
 }
