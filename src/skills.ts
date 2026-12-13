@@ -106,8 +106,8 @@ export interface Skill {
   /**
    * Tools a **delegated run** of this skill may use (a bare name, or a full
    * namespaced one). Absent means "no allowlist" — the child gets whatever its
-   * parent has. An allowlist can only narrow: it can never grant a tool the
-   * parent lacks.
+   * parent has; an **empty** list means "none". An allowlist can only narrow: it
+   * can never grant a tool the parent lacks.
    */
   tools?: string[];
   /** Tools a delegated run of this skill must **not** use, on top of the parent's policy. */
@@ -375,7 +375,7 @@ function parseSkill(
   };
 }
 
-/** A frontmatter tool list: `undefined` when absent, `null` when malformed. */
+/** A frontmatter tool list: `undefined` when absent, `[]` when explicitly empty, `null` when malformed. */
 function readNameList(value: unknown): string[] | undefined | null {
   if (value === undefined || value === null) return undefined;
   if (!Array.isArray(value)) return null;
@@ -384,7 +384,10 @@ function readNameList(value: unknown): string[] | undefined | null {
     if (typeof entry !== "string" || !entry.trim()) return null;
     names.push(entry.trim());
   }
-  return names.length > 0 ? names : undefined;
+  // An explicitly empty list is a policy ("may use none"), not the absence of one: `tools: []`
+  // used to collapse to `undefined`, which delegation reads as "no allowlist" and hands the
+  // child every tool — the opposite of what the author wrote.
+  return names;
 }
 
 /**

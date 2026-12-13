@@ -168,8 +168,9 @@ do nothing at all in the REPL.)
   still seen rather than printed after the fact. Pass `agent: "<name>"` to delegate to a
   **named specialist**: a skill whose frontmatter declares `tools`/`deny` becomes
   an agent definition, and the child gets the intersection of its parent's tools
-  and that policy — an allowlist can only narrow, never grant. An unknown name
-  fails the call rather than quietly acting as a generalist.
+  and that policy — an allowlist can only narrow, never grant, and an empty
+  `tools: []` means the child may use none (omitting it inherits the parent's).
+  An unknown name fails the call rather than quietly acting as a generalist.
 - **Task list.** `--tasks` exposes a shared task list as ordinary tools —
   `tasks_create`, `tasks_list`, `tasks_update`. Work that spans steps is written
   down before it starts, with `dependsOn` naming the ids it waits on, and a task

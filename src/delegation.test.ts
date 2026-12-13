@@ -265,6 +265,27 @@ describe("delegation", () => {
       expect(names).toEqual(["adaptive_search_customer"]);
     });
 
+    it("gives a child no tools when the definition's allowlist is empty", () => {
+      const locked: AgentDefinition = {
+        name: "locked",
+        description: "instructions only",
+        instructions: "Answer from what you know.",
+        tools: [],
+      };
+
+      expect(narrowTools(PARENT_TOOLS, locked, "delegate_task")).toEqual([]);
+      // No allowlist at all is different: the child keeps the parent's tools.
+      const open: AgentDefinition = {
+        name: "open",
+        description: "no policy",
+        instructions: "X",
+      };
+      expect(narrowTools(PARENT_TOOLS, open, "delegate_task").map((s) => s.name)).toEqual([
+        "adaptive_search_customer",
+        "adaptive_deploy_service",
+      ]);
+    });
+
     it("lets a definition deny tools on top of the parent's policy", () => {
       const readOnly: AgentDefinition = {
         name: "read-only",

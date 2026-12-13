@@ -283,6 +283,16 @@ describe("skills", () => {
       expect(skill?.deny).toEqual(["deploy_service"]);
     });
 
+    it("keeps an explicitly empty allowlist as 'no tools', not 'no policy'", () => {
+      // `tools: []` collapsed to `undefined`, which delegation reads as "no allowlist": the
+      // author wrote "may use none" and the child got every tool the parent had.
+      writeSkill("locked", "name: locked\ndescription: d\ntools: []");
+
+      const [skill] = discoverSkills(dirs(root));
+
+      expect(skill?.tools).toEqual([]);
+    });
+
     it("treats a malformed tool policy as a hard error, never as 'unrestricted'", () => {
       // `tools: search_customer` (a string, not a list) is a typo, and silently
       // ignoring it would mean the opposite of what the author asked for.

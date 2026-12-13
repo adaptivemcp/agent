@@ -100,7 +100,7 @@ export function subagentApproval(): (toolName: string) => boolean {
  * - the delegation tool is always removed, so recursion is bounded — a child
  *   cannot spawn children;
  * - an allowlist is a **filter** over the parent's tools, so naming a tool the
- *   parent lacks grants nothing.
+ *   parent lacks grants nothing; an empty allowlist allows none.
  *
  * A definition names tools bare (`search_customer`) or fully namespaced
  * (`adaptive_search_customer`); a bare name matches a namespaced tool whose name
@@ -112,7 +112,9 @@ export function narrowTools(
   taskToolName: string,
 ): ToolSpec[] {
   let allowed = parentTools.filter((spec) => spec.name !== taskToolName);
-  if (definition?.tools?.length) {
+  // `!== undefined`, not `.length`: an explicitly empty allowlist means "no tools", and the
+  // truthiness check turned it into "no allowlist" — every tool the parent had.
+  if (definition?.tools !== undefined) {
     const allowlist = definition.tools;
     allowed = allowed.filter((spec) => allowlist.some((name) => namesTool(spec.name, name)));
   }
