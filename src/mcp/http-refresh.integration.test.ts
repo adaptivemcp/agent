@@ -150,6 +150,31 @@ describe("HttpToolset (refresh on 401)", () => {
     }
   }, 30_000);
 
+  it("keeps the server's 401 body when the refresh itself fails", async () => {
+    // The response body was drained *before* the refresh, so a failed refresh returned a
+    // cancelled body: the transport could not read the reason and reported
+    // "Error POSTing to endpoint: null" instead of the server's `invalid_token`.
+    const url = await start("never-accepted");
+    const toolset = new HttpToolset("remote", {
+      serverName: "remote",
+      url,
+      auth: {
+        header: () => "Bearer stale-token",
+        refresh: async () => {
+          refreshCalls += 1;
+          throw new Error("no refresh token");
+        },
+      },
+    });
+
+    try {
+      await expect(toolset.listTools()).rejects.toThrow(/invalid_token/);
+      expect(refreshCalls).toBe(1);
+    } finally {
+      await toolset.close();
+    }
+  }, 30_000);
+
   it("gives up after one refresh instead of looping on a bad token", async () => {
     // The server only accepts a token the refresh never produces: the retry 401s too.
     const url = await start("unreachable-token");

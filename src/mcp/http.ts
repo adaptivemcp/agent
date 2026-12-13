@@ -159,27 +159,33 @@ export class HttpToolset implements ResourceToolset {
     // A 403 that names required scopes is a step-up, not a refusal: re-authorize with the
     // scopes it asks for and retry once. This is the only way a token minted with a
     // narrower grant can reach a protected operation mid-session.
+    // The body is drained only once a retry is certain. Draining first and then failing meant
+    // this function returned a response whose body had already been cancelled, so the transport
+    // could not read the server's own error: a 401 with `{"error":"invalid_token"}` surfaced as
+    // "Error POSTing to endpoint: null" instead of the reason.
     if (response.status === 403 && auth.escalate) {
       const scopes = insufficientScopes(response.headers.get("www-authenticate") ?? "");
       if (scopes.length > 0) {
-        await response.body?.cancel().catch(() => {});
+        let escalated: string;
         try {
-          return await send(await auth.escalate(scopes));
+          escalated = await auth.escalate(scopes);
         } catch {
           return response;
         }
+        await response.body?.cancel().catch(() => {});
+        return send(escalated);
       }
     }
 
     if (response.status !== 401 || !auth.refresh) return response;
-    // Drain the body so the connection can be reused for the retry.
-    await response.body?.cancel().catch(() => {});
     let authorization: string;
     try {
       authorization = await auth.refresh();
     } catch {
       return response;
     }
+    // Refreshed: the connection can be reused for the retry.
+    await response.body?.cancel().catch(() => {});
     return send(authorization);
   }
 
