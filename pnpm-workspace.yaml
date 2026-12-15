@@ -38,3 +38,7 @@ overrides:
   "js-yaml@<4": "^3.15.2"
   "js-yaml@4": "^4.3.2"
   "undici@^7": "^7.30.1"
+  # The MCP SDK spawns stdio servers through cross-spawn; 7.0.x carries GHSA-ghv9-86vm-4v8m
+  # (critical, Windows batch-file command injection) and two high Windows argument-injection
+  # advisories. ^7.1.2 satisfies the SDK's ^7.0.5 range.
+  cross-spawn: "^7.1.2"
