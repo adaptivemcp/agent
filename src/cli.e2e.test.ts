@@ -315,6 +315,27 @@ describe("cli, end to end and offline", () => {
     expect(model.requests).toHaveLength(0);
   }, 30_000);
 
+  it("lists tools without any model key: discovery spends no turn", async () => {
+    // `--list-tools` asks the servers what they offer; the model catalog is only read after the
+    // listing returns, so a missing API key must not block it (it did: the catalog threw first).
+    const run = await runCli(["--list-tools", "--server", serverSpec(), "--no-ollama"], {
+      AI_API_KEY: "",
+      LLAMA_API_KEY: "",
+      OPENAI_API_KEY: "",
+      ANTHROPIC_API_KEY: "",
+      GOOGLE_GENERATIVE_AI_API_KEY: "",
+    });
+
+    expect(run.code, run.stderr).toBe(0);
+    const fixtureTools = run.stdout
+      .split("\n")
+      .filter((line) => line.includes("\t"))
+      .map((line) => line.split("\t"))
+      .filter(([, serverName]) => serverName === "fixture")
+      .map(([name]) => name);
+    expect(fixtureTools).toContain("fixture_fixture_echo");
+  }, 30_000);
+
   it("applies the server's tools-metadata policy unless --no-server-policy", async () => {
     // Help: "`--no-server-policy  Don't read/apply the server's tools-metadata policy`".
     // The fixture publishes `require_approval` for `fixture_publish`, and a non-interactive

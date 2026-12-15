@@ -22,4 +22,33 @@ server.registerTool(
   { description: "Echo text", inputSchema: { text: z.string() } },
   async ({ text }) => ({ content: [{ type: "text", text }] }),
 );
+// Asks the client for confirmation — the shape Basalt's `make` apply uses. Without the
+// elicitation capability the server-side SDK refuses, so the tool reports the failure.
+server.registerTool(
+  "ask",
+  { description: "Ask the client to confirm", inputSchema: { text: z.string() } },
+  async ({ text }) => {
+    try {
+      const elicited = await server.server.elicitInput({
+        message: text,
+        requestedSchema: {
+          type: "object",
+          properties: { confirm: { type: "boolean", default: true } },
+        },
+      });
+      return { content: [{ type: "text", text: JSON.stringify(elicited) }] };
+    } catch (error) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `elicitation failed: ${error instanceof Error ? error.message : String(error)}`,
+          },
+        ],
+        isError: true,
+      };
+    }
+  },
+);
+
 await server.connect(new StdioServerTransport());

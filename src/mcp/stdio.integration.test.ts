@@ -85,6 +85,44 @@ describe("StdioToolset connection", () => {
     }
   }, 30_000);
 
+  it("answers a server's elicitation request over stdio when the mode is configured", async () => {
+    // Basalt's stdio bridge asks before `make` applies writes. Only the HTTP toolset wired
+    // elicitation, so a stdio server's request failed and the write was refused.
+    const toolset = new StdioToolset("fixture", {
+      serverName: "fixture",
+      command: process.execPath,
+      args: [fixture],
+      elicitation: "defaults",
+    });
+
+    try {
+      const result = await toolset.callTool("ask", { text: "write 2 files?" });
+      expect(result.ok).toBe(true);
+      expect(JSON.parse(String(result.output))).toEqual({
+        action: "accept",
+        content: { confirm: true },
+      });
+    } finally {
+      await toolset.close();
+    }
+  }, 30_000);
+
+  it("does not advertise elicitation unless it is configured", async () => {
+    const toolset = new StdioToolset("fixture", {
+      serverName: "fixture",
+      command: process.execPath,
+      args: [fixture],
+    });
+
+    try {
+      const result = await toolset.callTool("ask", { text: "?" });
+      expect(result.ok).toBe(false);
+      expect(result.error).toMatch(/elicitation/i);
+    } finally {
+      await toolset.close();
+    }
+  }, 30_000);
+
   it("reconnects after close, rather than reusing the closed client", async () => {
     const log = startLog();
     const toolset = new StdioToolset("fixture", {

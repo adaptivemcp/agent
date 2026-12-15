@@ -1,16 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { CompletionTracker } from "../elicitation.js";
 import {
-  ElicitRequestSchema,
-  ElicitationCompleteNotificationSchema,
-} from "@modelcontextprotocol/sdk/types.js";
-import {
-  CompletionTracker,
-  createElicitationHandler,
-  type ElicitationAsk,
-  type ElicitationMode,
-} from "../elicitation.js";
+  elicitationClientCapability,
+  wireElicitation,
+  type ElicitationClientOptions,
+} from "./elicitation-client.js";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { TOOLS_METADATA_EXTENSION } from "@adaptivemcp/spec";
 import type { ToolSpec } from "../types.js";
@@ -18,7 +14,7 @@ import { listAllResources, listAllTools } from "./pagination.js";
 import { extractOutput } from "./stdio.js";
 import type { McpToolResult, ResourceToolset, ToolCallContext } from "./toolset.js";
 
-export interface HttpToolsetOptions {
+export interface HttpToolsetOptions extends ElicitationClientOptions {
   serverName: string;
   /** Streamable HTTP endpoint, e.g. `http://127.0.0.1:8765/mcp`. */
   url: string;
@@ -29,22 +25,6 @@ export interface HttpToolsetOptions {
    * triggers one `refresh()` and one retry, so a token that expired during a long run is
    * replaced without reconnecting the transport.
    */
-  /**
-   * How to answer a server's `elicitation/create` request. Opt-in: with no value the client
-   * does not advertise the capability at all, so a server cannot ask a host that has no way
-   * to answer. `defaults` accepts with the schema's own defaults (SEP-1034); `decline`
-   * refuses explicitly.
-   */
-  elicitation?: ElicitationMode;
-  /**
-   * The prompt used in `elicitation: "prompt"` mode. Read at request time so a REPL can
-   * install its own reader (and remove it) without rebuilding the toolset.
-   */
-  elicitationAsk?: () => ElicitationAsk | undefined;
-  /** How long to wait for `notifications/elicitation/complete` after a URL confirmation. */
-  elicitationCompleteTimeoutMs?: number;
-  /** Where form/url/review lines go. Defaults to stderr; tests inject a collector. */
-  elicitationNotify?: (line: string) => void;
   auth?: {
     header: () => string;
     refresh?: () => Promise<string>;
@@ -106,50 +86,11 @@ export class HttpToolset implements ResourceToolset {
       {
         capabilities: {
           extensions: { [TOOLS_METADATA_EXTENSION]: {} },
-          ...(this.options.elicitation
-            ? {
-                elicitation: {
-                  form: { applyDefaults: this.options.elicitation === "defaults" },
-                  // URL-mode is only worth advertising when a person can act on the link;
-                  // a headless host would accept nothing but decline.
-                  ...(this.options.elicitation === "prompt" ? { url: {} } : {}),
-                },
-              }
-            : {}),
+          ...elicitationClientCapability(this.options.elicitation),
         },
       },
     );
-    if (this.options.elicitation) {
-      const mode = this.options.elicitation;
-      // A url-mode flow finishes out of band; the server says so with this notification.
-      client.setNotificationHandler(ElicitationCompleteNotificationSchema, (notification) => {
-        const id = notification.params.elicitationId;
-        if (typeof id === "string") this.completions.markComplete(id);
-      });
-      client.setRequestHandler(ElicitRequestSchema, async (request) => {
-        const params = request.params as {
-          mode?: string;
-          message?: string;
-          requestedSchema?: unknown;
-          url?: string;
-          elicitationId?: string;
-        };
-        // The ask function is resolved per request: the REPL installs one while it owns the
-        // terminal and removes it afterwards.
-        const handler = createElicitationHandler(
-          mode,
-          this.options.elicitationAsk?.(),
-          this.options.elicitationNotify ?? ((line) => console.error(line)),
-          {
-            waitForCompletion: (id, timeoutMs) => this.completions.waitFor(id, timeoutMs),
-            ...(this.options.elicitationCompleteTimeoutMs
-              ? { timeoutMs: this.options.elicitationCompleteTimeoutMs }
-              : {}),
-          },
-        );
-        return handler(params);
-      });
-    }
+    wireElicitation(client, this.options, this.completions);
     await client.connect(transport);
     this.client = client;
     return client;
@@ -210,12 +151,43 @@ export class HttpToolset implements ResourceToolset {
     return send(authorization);
   }
 
+  /**
+   * Forget the cached connection after the server answered 404 for our `mcp-session-id`.
+   *
+   * A sessionful Streamable HTTP server (Basalt, and the spec's session model) expires or evicts
+   * sessions and answers 404; the MCP spec says the client starts a new session. The SDK keeps
+   * sending the old id, so without this every later call failed with the same 404.
+   */
+  private async resetConnection(): Promise<void> {
+    const client = this.client;
+    this.client = undefined;
+    this.connecting = undefined;
+    try {
+      await client?.close();
+    } catch {
+      // The server already forgot the session; a failed DELETE is expected.
+    }
+  }
+
+  /** Retry once with a fresh session when the server answers 404 for our session id. */
+  private async withSessionRetry<T>(operation: () => Promise<T>): Promise<T> {
+    try {
+      return await operation();
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code !== 404) throw error;
+      await this.resetConnection();
+      return await operation();
+    }
+  }
+
   async instructions(): Promise<string | undefined> {
-    return (await this.connect()).getInstructions();
+    return this.withSessionRetry(async () => (await this.connect()).getInstructions());
   }
 
   async listResources(): Promise<Array<{ uri: string; name?: string; mimeType?: string }>> {
-    const resources = await listAllResources(await this.connect());
+    const resources = await this.withSessionRetry(async () =>
+      listAllResources(await this.connect()),
+    );
     return resources.map((resource) => ({
       uri: resource.uri,
       name: resource.name,
@@ -224,7 +196,9 @@ export class HttpToolset implements ResourceToolset {
   }
 
   async readResource(uri: string): Promise<string | undefined> {
-    const result = await (await this.connect()).readResource({ uri });
+    const result = await this.withSessionRetry(async () =>
+      (await this.connect()).readResource({ uri }),
+    );
     for (const content of result.contents) {
       if ("text" in content && typeof content.text === "string") return content.text;
     }
@@ -232,7 +206,7 @@ export class HttpToolset implements ResourceToolset {
   }
 
   async listTools(): Promise<ToolSpec[]> {
-    const tools = await listAllTools(await this.connect());
+    const tools = await this.withSessionRetry(async () => listAllTools(await this.connect()));
     return tools.map((tool: Tool) => ({
       name: tool.name,
       description: tool.description,
@@ -251,21 +225,7 @@ export class HttpToolset implements ResourceToolset {
     // flight. `run` is what carries it into the SDK's `fetch`.
     return this.callCredentials.run(context?.credentials, async () => {
       try {
-        const result = (await (
-          await this.connect()
-        ).callTool({
-          name,
-          arguments: (input ?? {}) as Record<string, unknown>,
-        })) as unknown as CallToolResult;
-        const output = extractOutput(result);
-        if (result.isError) {
-          return {
-            ok: false,
-            output,
-            error: typeof output === "string" ? output : "tool returned an error",
-          };
-        }
-        return { ok: true, output };
+        return await this.withSessionRetry(() => this.callOnce(name, input));
       } catch (error) {
         // Transport/HTTP failures are a failed tool result, not a throw: the
         // execution loop does not catch, and auth middleware keys off the status
@@ -273,6 +233,25 @@ export class HttpToolset implements ResourceToolset {
         return { ok: false, error: httpErrorMessage(error) };
       }
     });
+  }
+
+  /** One `tools/call` attempt on the current connection. */
+  private async callOnce(name: string, input: unknown): Promise<McpToolResult> {
+    const result = (await (
+      await this.connect()
+    ).callTool({
+      name,
+      arguments: (input ?? {}) as Record<string, unknown>,
+    })) as unknown as CallToolResult;
+    const output = extractOutput(result);
+    if (result.isError) {
+      return {
+        ok: false,
+        output,
+        error: typeof output === "string" ? output : "tool returned an error",
+      };
+    }
+    return { ok: true, output };
   }
 
   async close(): Promise<void> {

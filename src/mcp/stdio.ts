@@ -7,9 +7,15 @@ import type { Tool, CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { TOOLS_METADATA_EXTENSION } from "@adaptivemcp/spec";
 import type { ToolSpec } from "../types.js";
 import { listAllResources, listAllTools } from "./pagination.js";
+import { CompletionTracker } from "../elicitation.js";
+import {
+  elicitationClientCapability,
+  wireElicitation,
+  type ElicitationClientOptions,
+} from "./elicitation-client.js";
 import type { McpToolResult, ResourceToolset } from "./toolset.js";
 
-export interface StdioToolsetOptions {
+export interface StdioToolsetOptions extends ElicitationClientOptions {
   /** Display name for this server (used for namespacing / telemetry). */
   serverName: string;
   command: string;
@@ -35,6 +41,7 @@ export class StdioToolset implements ResourceToolset {
    * closed — for stdio that means a second child process, orphaned.
    */
   private connecting: Promise<Client> | undefined;
+  private readonly completions = new CompletionTracker();
 
   constructor(
     readonly serverName: string,
@@ -68,10 +75,18 @@ export class StdioToolset implements ResourceToolset {
     });
     const client = new Client(
       { name: "adaptivemcp-agent", version: "0.0.1" },
-      // Advertise support for the Adaptive MCP extension (clients may declare it
-      // alongside servers; see the SEP-2133 draft).
-      { capabilities: { extensions: { [TOOLS_METADATA_EXTENSION]: {} } } },
+      {
+        capabilities: {
+          // Advertise support for the Adaptive MCP extension (clients may declare it
+          // alongside servers; see the SEP-2133 draft).
+          extensions: { [TOOLS_METADATA_EXTENSION]: {} },
+          // Elicitation is also a stdio capability: Basalt's stdio bridge asks this way before
+          // `make` applies writes. Opt-in, like the HTTP transport.
+          ...elicitationClientCapability(this.options.elicitation),
+        },
+      },
     );
+    wireElicitation(client, this.options, this.completions);
     await client.connect(transport);
     this.client = client;
     return client;

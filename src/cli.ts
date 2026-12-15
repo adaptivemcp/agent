@@ -243,7 +243,10 @@ async function main(): Promise<void> {
   if (args.baseUrl) env.AI_BASE_URL = args.baseUrl;
   if (args.apiKey) env.AI_API_KEY = args.apiKey;
 
-  let catalog: ModelCatalog;
+  let catalog!: ModelCatalog;
+  // `--list-tools` asks the servers what they offer and exits; it spends no turn and reads no
+  // model. A missing API key must not block discovery of what the servers expose.
+  let listingOnly = false;
   try {
     let discovered: ModelIntegration[] = [];
     if (!args.noOllama) {
@@ -254,33 +257,40 @@ async function main(): Promise<void> {
     }
     catalog = loadCatalog({ file: args.models, env, discovered });
   } catch (error) {
-    console.error(`error: ${error instanceof Error ? error.message : String(error)}`);
-    process.exitCode = ExitCode.Config;
-    return;
-  }
-
-  let pinned: ChatModel | undefined;
-  if (args.model) {
-    pinned = catalog.get(args.model);
-    if (!pinned) {
-      console.error(
-        `error: unknown model "${args.model}". Available: ${catalog
-          .list()
-          .map((m) => m.id)
-          .join(", ")}`,
-      );
+    if (args.listTools) {
+      listingOnly = true;
+    } else {
+      console.error(`error: ${error instanceof Error ? error.message : String(error)}`);
       process.exitCode = ExitCode.Config;
       return;
     }
   }
-  const defaultModel = pinned ?? catalog.defaultModel();
+
+  let pinned: ChatModel | undefined;
+  let defaultModel!: ChatModel;
+  if (!listingOnly) {
+    if (args.model) {
+      pinned = catalog.get(args.model);
+      if (!pinned) {
+        console.error(
+          `error: unknown model "${args.model}". Available: ${catalog
+            .list()
+            .map((m) => m.id)
+            .join(", ")}`,
+        );
+        process.exitCode = ExitCode.Config;
+        return;
+      }
+    }
+    defaultModel = pinned ?? catalog.defaultModel();
+  }
 
   // Fast System-1 decision selection, resolved before any toolset spawns so a
   // bad tier selector fails as usage (exit 2) and a missing remote model as
   // config (exit 3), instead of at the first decision. `{}` means the local
   // Ollama tier (construction stays owned by `systemOneProvider`); a tier
   // list resolves to `{ backends }` — the provider's failover chain.
-  const system1Enabled = args.system1 && !pinned;
+  const system1Enabled = args.system1 && !pinned && !listingOnly;
   let system1Selection: System1Selection = {};
   if (system1Enabled) {
     try {
@@ -372,16 +382,18 @@ async function main(): Promise<void> {
     console.error("[elicitation] stdin is not a terminal; elicitation requests will be declined");
   }
 
+  // Elicitation is a protocol capability both transports can carry: a stdio bridge (Basalt)
+  // asks before applying writes just as an HTTP server asks before a tool call.
+  const elicitationOptions = {
+    ...(args.elicitation ? { elicitation: args.elicitation } : {}),
+    ...(askElicitation
+      ? { elicitationAsk: () => elicitationAskRef.current ?? askElicitation }
+      : {}),
+  };
   const toolsets: ResourceToolset[] = serverSpecs.map((spec) =>
     isHttpServerSpec(spec)
-      ? new HttpToolset(spec.serverName, {
-          ...spec,
-          ...(args.elicitation ? { elicitation: args.elicitation } : {}),
-          ...(askElicitation
-            ? { elicitationAsk: () => elicitationAskRef.current ?? askElicitation }
-            : {}),
-        })
-      : new StdioToolset(spec.serverName, spec),
+      ? new HttpToolset(spec.serverName, { ...spec, ...elicitationOptions })
+      : new StdioToolset(spec.serverName, { ...spec, ...elicitationOptions }),
   );
   // Resources are listed once, up front: the prompt needs an index (names + URIs),
   // the read tool needs the boundary it may read inside, and the catalog reports it.
