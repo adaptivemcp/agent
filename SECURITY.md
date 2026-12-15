@@ -136,8 +136,9 @@ their maintainers.
 - Keep static credentials out of argv when you can: a config file's `servers` entry, or
   OAuth with `clientSecretEnv`, keeps a bearer token out of shell history and the
   process list.
-- Keep `pnpm audit` clean in the project you deploy; this repo pins patched transitive
-  versions in `pnpm-workspace.yaml` (including `cross-spawn`, which the MCP SDK uses to
-  spawn stdio servers).
+- Keep `pnpm audit --prod` clean in the project you deploy; this repo pins patched
+  transitive versions in `pnpm-workspace.yaml` (including `cross-spawn`, which the MCP SDK
+  uses to spawn stdio servers). `pnpm audit` also covers the dev-only test runner, whose
+  advisories do not ship; upgrade it deliberately rather than as part of a release.
 - The last internal audit and its open recommendations live in
   [`docs/security-audit-2026-12-15.md`](docs/security-audit-2026-12-15.md).
