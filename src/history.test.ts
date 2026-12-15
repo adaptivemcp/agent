@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -27,6 +27,24 @@ describe("the conversation file", () => {
     expect(loadHistory(path)).toEqual(CONVERSATION);
     // JSON, as the README says: readable and diffable, not a binary blob.
     expect(readFileSync(path, "utf8")).toContain('"remember 42"');
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("writes the conversation owner-only", () => {
+    // The file is the model's view, tool output included; the default umask made it world-readable.
+    if (process.platform === "win32") return; // no POSIX mode bits
+    const root = dir();
+    const path = join(root, "history.json");
+
+    saveHistory(path, CONVERSATION);
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+
+    // A file already on disk at 0644 is tightened too (writeFileSync's mode only applies on create).
+    const existing = join(root, "existing.json");
+    writeFileSync(existing, "[]", { mode: 0o644 });
+    expect(statSync(existing).mode & 0o777).toBe(0o644);
+    saveHistory(existing, CONVERSATION);
+    expect(statSync(existing).mode & 0o777).toBe(0o600);
     rmSync(root, { recursive: true, force: true });
   });
 

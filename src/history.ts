@@ -6,7 +6,7 @@
  * got no continuity and no warning. The REPL's inline load/save moved here so both entry points
  * read and write the same file the same way.
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 
 import type { ChatMessage } from "./types.js";
 
@@ -71,7 +71,10 @@ export function loadHistory(path: string): ChatMessage[] | undefined {
 /** Save the conversation. Best-effort, like the load: a read-only path must not fail a run. */
 export function saveHistory(path: string, messages: readonly ChatMessage[]): void {
   try {
-    writeFileSync(path, JSON.stringify(messages, null, 2));
+    // Owner-only: the conversation is the model's view, which includes tool output that may hold
+    // secrets. The default umask made it world-readable.
+    writeFileSync(path, JSON.stringify(messages, null, 2), { mode: 0o600 });
+    chmodSync(path, 0o600);
   } catch {
     // History persistence never decides whether the work succeeded.
   }

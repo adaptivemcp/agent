@@ -24,7 +24,7 @@
  * whatever else says.
  */
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { SKILL_FILE, userSkillsDir, type Skill } from "./skills.js";
@@ -111,7 +111,11 @@ export function readTrust(path: string): TrustRecord {
 
 export function writeTrust(record: TrustRecord, path: string): void {
   mkdirSync(dirname(path), { recursive: true }); // the config dir may not exist yet
-  writeFileSync(path, `${JSON.stringify(record, null, 2)}\n`);
+  const body = `${JSON.stringify(record, null, 2)}\n`;
+  // Owner-only: the notes are the operator's, and a world-readable record is one more thing a
+  // local observer can read. (Tamper-resistance is not claimed; the file is host-owned state.)
+  writeFileSync(path, body, { mode: 0o600 });
+  chmodSync(path, 0o600);
 }
 
 /** Record `entry`, replacing any earlier entry for the same skill name. */

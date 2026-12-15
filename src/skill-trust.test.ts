@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SKILL_FILE, discoverSkills, type Skill } from "./skills.js";
@@ -146,6 +146,13 @@ describe("skill trust", () => {
       };
       writeTrust(record, path);
       expect(readTrust(path)).toEqual(record);
+    });
+
+    it("writes the record owner-only", () => {
+      if (process.platform === "win32") return; // no POSIX mode bits
+      const path = join(root, "nested", "skills.trust.json");
+      writeTrust({ version: 1, entries: [] }, path);
+      expect(statSync(path).mode & 0o777).toBe(0o600);
     });
 
     it("refuses a record it cannot understand, rather than quietly un-blocking", () => {
