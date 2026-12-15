@@ -83,9 +83,9 @@ do nothing at all in the REPL.)
   there is nobody to ask, so such a tool is denied (fail closed)** — the tool
   does not run, the call is recorded as a failure, and the run exits `4`. Pass
   `--yes` to auto-approve instead; that is the only way to opt in.
-- **Elicitation.** A server can ask the client for input mid-call (`elicitation/create`).
-  The capability is **off unless asked for**, because a server should not ask a host that
-  cannot answer:
+- **Elicitation.** A server can ask the client for input mid-call (`elicitation/create`) over
+  either transport — stdio and Streamable HTTP. The capability is **off unless asked for**,
+  because a server should not ask a host that cannot answer:
 
   | Flag                     | Behaviour                                                                                                                                                                                                                                              |
   | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -100,7 +100,9 @@ do nothing at all in the REPL.)
   decline). After a confirmation the client waits briefly for the server's
   `notifications/elicitation/complete` and reports whether it corroborated your answer — it
   corroborates, it does not gate. In the REPL the form uses the REPL's own reader, so it does
-  not fight the prompt for the terminal; with no TTY, prompt mode declines.
+  not fight the prompt for the terminal; with no TTY, prompt mode declines. A stdio bridge that
+  writes files (Basalt's `basalt_make`) asks this way, so `--elicitation` is how a write is
+  confirmed or refused.
 
 - **Pausing a run.** In a non-interactive run, `--pause` turns a
   `require_confirmation` into a **suspension** instead of a denial: the question is
@@ -588,7 +590,9 @@ TelemetryRecorder → MemoryStore → Evaluator / GraphAnalyzer → ExtensionCon
 See [`docs/architecture.md`](./docs/architecture.md) and [`AGENTS.md`](./AGENTS.md).
 The five agent archetypes, their components, and where this host stands against
 them: [`docs/archetypes/`](./docs/archetypes/README.md). What ships next, and the
-evidence that would justify it: [`docs/roadmap.md`](./docs/roadmap.md).
+evidence that would justify it: [`docs/roadmap.md`](./docs/roadmap.md). Using the
+agent with Basalt (a Basalt app's `/mcp` or `@basaltkit/ai-mcp`) and Strata (Klavis's
+MCP router): [`docs/integrations.md`](./docs/integrations.md).
 
 ## Security
 
@@ -607,6 +611,12 @@ How to report a vulnerability privately, the trust boundaries, and the mitigatio
   prompt labelled as data; a skill's files are confined to that skill's own
   directory; and a `require_confirmation` call is denied rather than run when
   there is nobody to ask (see **Approvals** above).
+- **A stdio server sees a minimal environment** (`PATH`, `HOME`, `USER`, `SHELL`, `TERM`,
+  `LOGNAME` and their Windows equivalents) plus the `env` named in its spec — never the
+  agent's API keys or OAuth secrets; the `--history` file and the skill trust record are
+  written owner-only (`0600`); server-supplied elicitation text has control characters
+  stripped before it reaches a terminal. The last internal audit and its open
+  recommendations: [`docs/security-audit-2026-12-15.md`](./docs/security-audit-2026-12-15.md).
 - Dependency overrides in `pnpm-workspace.yaml` pin patched transitive versions
   pulled by the MCP SDK (see the
   [Adaptive MCP README](https://github.com/kemalelmizan/adaptive-mcp#security)).
