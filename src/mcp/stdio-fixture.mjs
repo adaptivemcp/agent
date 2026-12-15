@@ -12,6 +12,10 @@ import { z } from "zod";
 const log = process.env.START_LOG;
 if (log) appendFileSync(log, `${process.pid}\n`);
 
+// For the environment-leak test: what this child can see of the parent's `SECRET_TEST`.
+const envLog = process.env.ENV_LOG;
+if (envLog) appendFileSync(envLog, `${process.env.SECRET_TEST ?? "absent"}\n`);
+
 const server = new McpServer({ name: "stdio-fixture", version: "0.0.0" });
 server.registerTool(
   "echo",

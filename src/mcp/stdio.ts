@@ -1,5 +1,8 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import {
+  StdioClientTransport,
+  getDefaultEnvironment,
+} from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { Tool, CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { TOOLS_METADATA_EXTENSION } from "@adaptivemcp/spec";
 import type { ToolSpec } from "../types.js";
@@ -11,7 +14,11 @@ export interface StdioToolsetOptions {
   serverName: string;
   command: string;
   args?: string[];
-  /** Extra environment variables merged over `process.env`. */
+  /**
+   * Extra environment variables for the server process, merged over the minimal inherited set
+   * (the SDK's safe list: PATH, HOME, …). Anything the server needs beyond that must be named
+   * here — the agent's own environment, which holds API keys and OAuth secrets, is not passed.
+   */
   env?: Record<string, string>;
   cwd?: string;
 }
@@ -46,11 +53,12 @@ export class StdioToolset implements ResourceToolset {
   }
 
   private async open(): Promise<Client> {
-    const env: Record<string, string> = {};
-    for (const [key, value] of Object.entries(process.env)) {
-      if (value !== undefined) env[key] = value;
-    }
-    Object.assign(env, this.options.env);
+    // Only the environment a server needs to run, not the agent's own: a stdio server is
+    // untrusted code (SECURITY.md), and inheriting `process.env` handed it every API key, OAuth
+    // secret and cloud credential the agent holds. `env` in the server spec is the explicit way
+    // to pass anything else. The SDK's list is sudo-inspired (HOME, LOGNAME, PATH, SHELL, TERM,
+    // USER; the Windows equivalents there).
+    const env: Record<string, string> = { ...getDefaultEnvironment(), ...this.options.env };
 
     const transport = new StdioClientTransport({
       command: this.options.command,

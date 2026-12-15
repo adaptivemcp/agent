@@ -46,6 +46,45 @@ describe("StdioToolset connection", () => {
     }
   }, 30_000);
 
+  it("does not pass the agent's own environment to the server", async () => {
+    // A stdio server is untrusted code. Inheriting `process.env` handed it every API key and OAuth
+    // secret the agent held; only the SDK's safe list (PATH, HOME, …) is inherited now.
+    const log = startLog();
+    const envLog = join(log.path, "..", "env.log");
+    const previous = process.env.SECRET_TEST;
+    process.env.SECRET_TEST = "agent-secret";
+    const toolset = new StdioToolset("fixture", {
+      serverName: "fixture",
+      command: process.execPath,
+      args: [fixture],
+      env: { ENV_LOG: envLog },
+    });
+
+    try {
+      await toolset.listTools();
+      expect(readFileSync(envLog, "utf8").trim()).toBe("absent");
+    } finally {
+      await toolset.close();
+      if (previous === undefined) delete process.env.SECRET_TEST;
+      else process.env.SECRET_TEST = previous;
+    }
+
+    // An explicit `env` entry still passes: that is the supported way to give a server a variable.
+    const explicitLog = join(log.path, "..", "explicit.log");
+    const explicit = new StdioToolset("fixture", {
+      serverName: "fixture",
+      command: process.execPath,
+      args: [fixture],
+      env: { ENV_LOG: explicitLog, SECRET_TEST: "explicit" },
+    });
+    try {
+      await explicit.listTools();
+      expect(readFileSync(explicitLog, "utf8").trim()).toBe("explicit");
+    } finally {
+      await explicit.close();
+    }
+  }, 30_000);
+
   it("reconnects after close, rather than reusing the closed client", async () => {
     const log = startLog();
     const toolset = new StdioToolset("fixture", {
