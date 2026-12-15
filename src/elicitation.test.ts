@@ -112,6 +112,37 @@ describe("elicitation handler", () => {
   });
 });
 
+describe("server-supplied text on a terminal", () => {
+  it("strips ANSI and other control characters from the form", async () => {
+    // ESC opens an ANSI/OSC sequence and BEL rings; a server's message, field name or description
+    // reached the terminal through `oneLine`, which collapsed whitespace but passed them through.
+    const request = {
+      message: "confirm\u001b[2J\u001b[31mred\u0007",
+      requestedSchema: {
+        type: "object",
+        properties: {
+          "na\u001b[31mme": { type: "string", description: "de\u001b]52;c;cGF3bg==\u0007sc" },
+        },
+      },
+    };
+    const seen: string[] = [];
+    const result = await readForm(
+      request,
+      async (question) => {
+        seen.push(question);
+        return "";
+      },
+      (line) => seen.push(line),
+    );
+
+    expect(result.action).toBe("accept");
+    expect(seen.length).toBeGreaterThan(0);
+    for (const line of seen) {
+      expect(line).not.toMatch(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/);
+    }
+  });
+});
+
 describe("per-field re-edit from the review", () => {
   const TWO = {
     requestedSchema: {

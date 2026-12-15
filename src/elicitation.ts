@@ -12,6 +12,8 @@
  * than guessed, in every mode.
  */
 
+import { oneLine } from "./one-line.js";
+
 export type ElicitationMode = "defaults" | "decline" | "prompt";
 
 /** The subset of the request this module needs; the SDK's params are wider. */
@@ -29,17 +31,6 @@ export type ElicitResult =
 
 /** Asks a question and returns the raw answer; injected so this is testable without a TTY. */
 export type ElicitationAsk = (question: string) => Promise<string>;
-
-/**
- * Server-supplied labels are text, not prompt structure.
- *
- * A field name, title, description, option label or default comes from the server's schema; a
- * newline in one of them opened a line of its own in the form, the question or the review — a
- * forged `[elicitation] submit?` or a phantom field the person thinks they are answering.
- */
-function oneLine(text: string): string {
-  return text.replace(/\s+/g, " ").trim();
-}
 
 interface FieldSchema {
   type?: string;
