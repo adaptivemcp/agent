@@ -526,8 +526,12 @@ pnpm dev -- \
   environment (e.g. QC, which resolves `qc.toml` and secrets from `cwd`), pass a
   JSON object instead:
   `--server '{"name":"qc","command":"/path/.venv/bin/qc","args":["mcp"],"cwd":"/path/project","env":{"QC_SQLITE_PATH":"/path/demo.db"}}'`.
-  Remote servers use the Streamable HTTP form:
-  `--server '{"name":"remote","transport":"http","url":"http://127.0.0.1:8765/mcp","headers":{"Authorization":"Bearer …"}}'`.
+  A spawned server does **not** inherit the agent's environment (API keys stay in the
+  agent); it sees only `PATH`/`HOME`/`USER`/`SHELL`/`TERM`/`LOGNAME` plus the `env`
+  you name here. Remote servers use the Streamable HTTP form:
+  `--server '{"name":"remote","transport":"http","url":"http://127.0.0.1:8765/mcp","headers":{"Authorization":"Bearer …"}}'`
+  — prefer a config-file `servers` entry for static headers, since argv is visible in
+  the process list.
 - `--prompt "..."` runs a single turn and exits instead of starting the REPL.
 - `--no-stream` disables token streaming; `-v/--verbose` prints applied decoding
   and the derived view after a one-shot run.

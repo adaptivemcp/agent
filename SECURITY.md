@@ -96,6 +96,15 @@ and descriptions enter the system prompt for every skill.
 - API keys are read from the environment (`$AI_API_KEY`, `$LLAMA_API_KEY`, and the
   `OPENAI_API_KEY`/`…_2` family for pooled keys), never from model output or a tool
   result.
+- A spawned stdio server does **not** inherit the agent's environment: it gets only the
+  SDK's sudo-inspired allowlist (`PATH`, `HOME`, `LOGNAME`, `SHELL`, `TERM`, `USER`; the
+  Windows equivalents) plus the `env` named in its server spec, so API keys and OAuth
+  secrets stay in the agent process.
+- The `--history` conversation file and the skill trust record are written owner-only
+  (`0600`).
+- Server-supplied elicitation text (message, field names, descriptions, defaults) has
+  C0/C1 control characters stripped before it reaches a terminal, so a server cannot
+  inject ANSI/OSC sequences into the prompt.
 - HTTP MCP credentials come from static headers or `OAuthMiddleware`; a token resolved
   per call is injected through a custom `fetch`, so it is not baked into a client
   constructed once.
@@ -124,5 +133,11 @@ their maintainers.
 - Leave `--yes` off; answer approvals.
 - Point `--skills` only at trees you control, and scan third-party ones before trusting.
 - Prefer `127.0.0.1` for local servers; require auth for anything reachable off-host.
+- Keep static credentials out of argv when you can: a config file's `servers` entry, or
+  OAuth with `clientSecretEnv`, keeps a bearer token out of shell history and the
+  process list.
 - Keep `pnpm audit` clean in the project you deploy; this repo pins patched transitive
-  versions in `pnpm-workspace.yaml`.
+  versions in `pnpm-workspace.yaml` (including `cross-spawn`, which the MCP SDK uses to
+  spawn stdio servers).
+- The last internal audit and its open recommendations live in
+  [`docs/security-audit-2026-12-15.md`](docs/security-audit-2026-12-15.md).
