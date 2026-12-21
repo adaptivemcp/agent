@@ -8,6 +8,12 @@
  */
 
 export { runAgent, type RunAgentOptions } from "./agent/loop.js";
+export {
+  TOOL_SEARCH_TOOL,
+  deferTools,
+  modelToolView,
+  toolSearchSpec,
+} from "./agent/tool-search.js";
 export { runRepl, type ReplOptions, type ApprovalHost } from "./repl.js";
 export {
   AgentRuntime,

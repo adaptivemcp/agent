@@ -1498,3 +1498,206 @@ describe("agent loop", () => {
     });
   });
 });
+
+describe("deferred tools (defer_loading)", () => {
+  const eager: ToolSpec = {
+    name: "list_projects",
+    description: "List every project",
+    inputSchema: { type: "object", properties: {} },
+  };
+  const deferred: ToolSpec = {
+    name: "strata_execute_action",
+    description: "Execute an action on a downstream MCP server",
+    inputSchema: {
+      type: "object",
+      properties: { action: { type: "string" } },
+      required: ["action"],
+    },
+    deferLoading: true,
+  };
+
+  /** A scripted model that also records the tool names each step was handed. */
+  class ToolRecordingModel implements ChatModel {
+    readonly name = "recording";
+    readonly seenTools: string[][] = [];
+    private cursor = 0;
+
+    constructor(private readonly turns: ScriptedTurn[]) {}
+
+    async step(_messages: ChatMessage[], tools: ToolSpec[]): Promise<ChatStep> {
+      this.seenTools.push(tools.map((spec) => spec.name));
+      const turn = this.turns[Math.min(this.cursor, this.turns.length - 1)] ?? {};
+      this.cursor += 1;
+      const toolCalls: ToolCall[] = (turn.toolCalls ?? []).map((call, index) => ({
+        id: `call-${this.cursor}-${index}`,
+        name: call.name,
+        input: call.input ?? {},
+      }));
+      return {
+        text: turn.text,
+        toolCalls,
+        finishReason: toolCalls.length > 0 ? "tool-calls" : "stop",
+      };
+    }
+  }
+
+  function executorDouble(executed: Array<{ name: string; input: unknown }>): AgentExecutor {
+    return {
+      execute: async (call) => {
+        executed.push({ name: call.name, input: call.input });
+        return { ok: true, output: { ran: call.name } };
+      },
+    };
+  }
+
+  it("hides a deferred tool until tool_search loads it, then appends it to the list", async () => {
+    const model = new ToolRecordingModel([
+      { toolCalls: [{ name: "tool_search", input: { query: "execute action" } }] },
+      { toolCalls: [{ name: "strata_execute_action", input: { action: "echo" } }] },
+      { text: "done" },
+    ]);
+    const executed: Array<{ name: string; input: unknown }> = [];
+    const events: AgentEvent[] = [];
+
+    const result = await runAgent({
+      model,
+      tools: [eager, deferred],
+      executor: executorDouble(executed),
+      messages: [{ role: "user", content: "run the action" }],
+      onEvent: (event) => events.push(event),
+    });
+
+    expect(result.stopReason).toBe("completed");
+    // Step 1: only the eager tool and the search tool — the deferred definition is not in the
+    // request. Step 2 onward: the discovered tool is appended after the stable prefix.
+    expect(model.seenTools).toEqual([
+      ["list_projects", "tool_search"],
+      ["list_projects", "tool_search", "strata_execute_action"],
+      ["list_projects", "tool_search", "strata_execute_action"],
+    ]);
+    expect(executed).toEqual([{ name: "strata_execute_action", input: { action: "echo" } }]);
+
+    const searchResult = events.find(
+      (event): event is Extract<AgentEvent, { type: "tool_result" }> =>
+        event.type === "tool_result" && event.call.name === "tool_search",
+    );
+    const tools = (
+      searchResult?.result.output as { tools: Array<{ name: string; inputSchema: unknown }> }
+    ).tools;
+    expect(tools[0]?.name).toBe("strata_execute_action");
+    expect(tools[0]?.inputSchema).toEqual(deferred.inputSchema);
+  });
+
+  it("answers a deferred tool called before loading it without running it", async () => {
+    const model = new ToolRecordingModel([
+      { toolCalls: [{ name: "strata_execute_action", input: { action: "echo" } }] },
+      { text: "done" },
+    ]);
+    const executed: Array<{ name: string; input: unknown }> = [];
+    const events: AgentEvent[] = [];
+
+    await runAgent({
+      model,
+      tools: [eager, deferred],
+      executor: executorDouble(executed),
+      messages: [{ role: "user", content: "run it" }],
+      onEvent: (event) => events.push(event),
+    });
+
+    expect(executed).toEqual([]);
+    expect(model.seenTools[0]).toEqual(["list_projects", "tool_search"]);
+    const refusal = events.find(
+      (event): event is Extract<AgentEvent, { type: "tool_result" }> =>
+        event.type === "tool_result" && event.call.name === "strata_execute_action",
+    );
+    expect(refusal?.result.ok).toBe(false);
+    expect(refusal?.result.error).toMatch(/deferred.*tool_search/);
+  });
+
+  it("passes an all-eager tool list through unchanged with no search tool", async () => {
+    const model = new ToolRecordingModel([{ text: "done" }]);
+
+    await runAgent({
+      model,
+      tools: [eager],
+      executor: executorDouble([]),
+      messages: [{ role: "user", content: "list" }],
+    });
+
+    expect(model.seenTools).toEqual([["list_projects"]]);
+  });
+
+  it("resumes with a tool discovered before the pause", async () => {
+    // The last assistant turn has an unanswered call to the deferred tool: resuming re-executes
+    // it before asking the model, and the transcript's earlier tool_search must count as loaded.
+    const messages: ChatMessage[] = [
+      { role: "user", content: "run the action" },
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [{ id: "search-1", name: "tool_search", input: { query: "execute" } }],
+      },
+      {
+        role: "tool",
+        toolCallId: "search-1",
+        name: "tool_search",
+        content: JSON.stringify({ tools: [{ name: "strata_execute_action" }] }),
+      },
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [{ id: "run-1", name: "strata_execute_action", input: { action: "echo" } }],
+      },
+    ];
+    const model = new ToolRecordingModel([{ text: "done" }]);
+    const executed: Array<{ name: string; input: unknown }> = [];
+
+    const result = await runAgent({
+      model,
+      tools: [eager, deferred],
+      executor: executorDouble(executed),
+      messages,
+    });
+
+    expect(result.stopReason).toBe("completed");
+    expect(executed).toEqual([{ name: "strata_execute_action", input: { action: "echo" } }]);
+    expect(model.seenTools[0]).toEqual(["list_projects", "tool_search", "strata_execute_action"]);
+  });
+
+  it("loads a deferred tool that the step's decision names", async () => {
+    const model = new ToolRecordingModel([{ text: "done" }]);
+
+    await runAgent({
+      model,
+      tools: [eager, deferred],
+      executor: executorDouble([]),
+      messages: [{ role: "user", content: "run it" }],
+      decide: () => ({ tools: [deferred], rationale: "only the action tool" }),
+    });
+
+    expect(model.seenTools[0]).toEqual(["tool_search", "strata_execute_action"]);
+  });
+
+  it("defers to a server tool that already owns the tool_search name", async () => {
+    const serverSearch: ToolSpec = {
+      name: "tool_search",
+      description: "A server's own search tool",
+      inputSchema: { type: "object", properties: {} },
+    };
+    const model = new ToolRecordingModel([
+      { toolCalls: [{ name: "tool_search", input: { q: "x" } }] },
+      { text: "done" },
+    ]);
+    const executed: Array<{ name: string; input: unknown }> = [];
+
+    await runAgent({
+      model,
+      tools: [serverSearch, deferred],
+      executor: executorDouble(executed),
+      messages: [{ role: "user", content: "search" }],
+    });
+
+    expect(model.seenTools[0]).toEqual(["tool_search", "strata_execute_action"]);
+    expect(executed).toEqual([{ name: "tool_search", input: { q: "x" } }]);
+  });
+});

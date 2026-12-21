@@ -14,8 +14,17 @@ import type {
   Steerer,
   StopGuard,
   ToolCall,
+  ToolExecutionResult,
   ToolSpec,
 } from "../types.js";
+import {
+  deferredNames,
+  discoveredFromMessages,
+  modelToolView,
+  runToolSearch,
+  TOOL_SEARCH_TOOL,
+  toolSearchSpec,
+} from "./tool-search.js";
 
 export interface RunAgentOptions {
   model: ChatModel;
@@ -97,19 +106,57 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentRunResult
    * so resuming re-executes exactly that call instead of the model being told a
    * failure happened.
    */
+  /**
+   * Deferred tools this conversation has already discovered: empty at the start, grown by each
+   * `tool_search`, and rebuilt from the transcript on a resume so a tool found before a pause is
+   * still callable.
+   */
+  const discovered = discoveredFromMessages(messages, deferredNames(options.tools));
+
   const executeBatch = async (
     calls: ToolCall[],
     step: number,
-    byName: Map<string, ToolSpec>,
+    specs: readonly ToolSpec[],
     context: ExecutionContext,
   ): Promise<boolean> => {
+    const byName = new Map(specs.map((spec) => [spec.name, spec]));
+    const searchable = specs.filter((spec) => spec.deferLoading === true);
+    // A server tool that already owns the `tool_search` name keeps it: deferral is switched off
+    // for the run rather than shadowing it.
+    const searchEnabled = searchable.length > 0 && !byName.has(TOOL_SEARCH_TOOL);
     for (const call of calls) {
+      if (searchEnabled && call.name === TOOL_SEARCH_TOOL) {
+        emit({ type: "tool_call", call, spec: toolSearchSpec(), step });
+        const found = runToolSearch(call.input, searchable, discovered);
+        const result: ToolExecutionResult = found.ok
+          ? { ok: true, output: found.output, decision: "allow", executed: true }
+          : { ok: false, error: found.error };
+        emit({ type: "tool_result", call, result, step });
+        messages.push({
+          role: "tool",
+          content: stringify(result.output ?? result.error ?? ""),
+          toolCallId: call.id,
+          name: call.name,
+          isError: !result.ok,
+        });
+        continue;
+      }
       const spec = byName.get(call.name);
       emit({ type: "tool_call", call, spec: spec ?? { name: call.name, inputSchema: {} }, step });
 
-      const result = spec
-        ? await options.executor.execute(call, spec, context)
-        : { ok: false, error: `unknown tool: ${call.name}` };
+      let result: ToolExecutionResult;
+      if (spec?.deferLoading === true && !discovered.has(spec.name)) {
+        // Not handed to the provider until discovered, so the model could only reach it by
+        // guessing its name: tell it how to load the tool instead of running it silently.
+        result = {
+          ok: false,
+          error: `tool "${call.name}" is deferred: call ${TOOL_SEARCH_TOOL} to load it first`,
+        };
+      } else {
+        result = spec
+          ? await options.executor.execute(call, spec, context)
+          : { ok: false, error: `unknown tool: ${call.name}` };
+      }
       if (result.suspension) {
         emit({
           type: "suspended",
@@ -139,8 +186,7 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentRunResult
   // partial batch resumes correctly too, since only the unanswered calls re-run.
   const pending = unresolvedToolCalls(messages);
   if (pending.length > 0) {
-    const byName = new Map(options.tools.map((spec) => [spec.name, spec]));
-    if (await executeBatch(pending, 0, byName, {})) {
+    if (await executeBatch(pending, 0, options.tools, {})) {
       return { messages, steps: 0, stopReason: "suspended" };
     }
   }
@@ -169,8 +215,15 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentRunResult
     const activeModel = selectedModel ?? options.model;
     if (selectedModel) emit({ type: "model_selected", model: activeModel.name, step });
 
-    const activeTools = decision?.tools ?? options.tools;
-    const toolsByName = new Map(activeTools.map((spec) => [spec.name, spec]));
+    // A decision that names a deferred tool is asking for that tool this step: it counts as
+    // discovered. Otherwise deferred tools stay out of the model's tool list until searched for.
+    const requestedTools = decision?.tools ?? options.tools;
+    if (decision?.tools) {
+      for (const spec of decision.tools) {
+        if (spec.deferLoading === true) discovered.add(spec.name);
+      }
+    }
+    const activeTools = modelToolView(requestedTools, discovered).visible;
 
     const decoded =
       decision?.decoding ??
@@ -257,7 +310,7 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentRunResult
     // Execute the whole step's tool calls inside one graph root, so they form a
     // single per-turn DAG rather than one disconnected root per call.
     const runToolCalls = (): Promise<boolean> =>
-      executeBatch(chat.toolCalls, step, toolsByName, {
+      executeBatch(chat.toolCalls, step, requestedTools, {
         model: activeModel.name,
         cost: perCallCost !== undefined ? { amount: perCallCost, currency: "USD" } : undefined,
         usage: perCallUsage,

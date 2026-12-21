@@ -92,6 +92,13 @@ export function loadAgentConfig(path: string): Partial<CliArgs> {
       out.skills = value as string[];
     else throw new Error(`config "${path}": "skills" must be a string or a list of strings`);
   }
+  if (doc.deferTools !== undefined) {
+    const value = doc.deferTools;
+    if (typeof value === "string") out.deferTools = [value];
+    else if (Array.isArray(value) && value.every((s) => typeof s === "string"))
+      out.deferTools = value as string[];
+    else throw new Error(`config "${path}": "deferTools" must be a string or a list of strings`);
+  }
   if (doc.skillsUntrusted !== undefined) {
     const value = doc.skillsUntrusted;
     if (typeof value === "string") out.skillsUntrusted = [value];
@@ -199,6 +206,7 @@ export function loadAgentConfig(path: string): Partial<CliArgs> {
   const known = new Set<string>([
     "servers",
     "skills",
+    "deferTools",
     "skillsUntrusted",
     "contextBudget",
     "defaultRisk",

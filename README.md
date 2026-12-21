@@ -127,6 +127,20 @@ do nothing at all in the REPL.)
   `contextBudget` object. Sections are dropped whole, lowest priority first, and the
   run summary says so (`context_budget=`, `context_dropped=`) — a truncated skill
   would be worse than none.
+- **Deferred tools (`defer_loading`).** `--defer-tools <pattern>` (repeatable; glob
+  `*`/`?` over the tool name the model sees, or a config-file `deferTools` list) marks
+  matching tools `deferLoading`: their definitions stay **out of the model's tool list**
+  — the cached prefix — and the loop adds the built-in `tool_search` tool instead. The
+  model searches by keyword, the tool's full definition (name, description, argument
+  schema) comes back inline in the conversation as the search result, and the tool is
+  appended to the tool list from the next step on, so an unchanged step sends the same
+  prefix and reuses its cache. A deferred tool called before it is loaded is refused
+  with "call tool_search", never run silently. Discovery survives a pause/resume
+  because it is rebuilt from the transcript's `tool_search` result; a step decision that
+  names a deferred tool loads it for that step. The search is harness-side and provider
+  agnostic (it works with OpenAI-compatible local servers too), matching the
+  Anthropic/OpenAI tool-search + `defer_loading` pattern; with no patterns set, nothing
+  changes and no search tool is added.
 - **Resources.** MCP resources the servers list are indexed in the prompt by name and
   URI, and read on demand with `resources_read_resource` (`offset`/`limit` read part
   of one). Only a URI a server actually listed can be read; the read is an ordinary

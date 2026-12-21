@@ -58,6 +58,7 @@ import {
   writeTrust,
   type TrustRecord,
 } from "./skill-trust.js";
+import { deferTools } from "./agent/tool-search.js";
 import { tasksPrompt, tasksToolset } from "./tasks.js";
 import { modePrompt, modeTools, tasksStopGuard } from "./modes.js";
 import { PlanningPass, PlanUsage, formatSteps } from "./steps.js";
@@ -518,7 +519,9 @@ async function main(): Promise<void> {
   }
 
   try {
-    const specs = await tools.listTools();
+    // `--defer-tools` patterns mark tools deferred: they stay out of the model's tool list until
+    // the model loads them with `tool_search` (`defer_loading`).
+    const specs = deferTools(await tools.listTools(), args.deferTools);
     parentSpecs = specs; // delegation narrows from this, at call time
     const catalogFor = () =>
       buildContextCatalog({

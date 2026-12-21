@@ -54,6 +54,12 @@ export interface CliArgs {
   skillsUntrusted: string[];
   /** Skill names to vouch for (records their hash in the trust file), then exit. */
   skillsTrust: string[];
+  /**
+   * Tool-name patterns (glob: `*`, `?`) whose tools are deferred: kept out of the model's cached
+   * tool list until the model loads them with the built-in `tool_search` tool (`defer_loading`).
+   * Empty means every tool is eagerly loaded, as before.
+   */
+  deferTools: string[];
   /** Print the discovered skills with their trust status, then exit. */
   skillsList: boolean;
   /** Local fallback risk for tools whose server ships no MCP annotations. */
@@ -161,6 +167,7 @@ const DEFAULT_ARGS: CliArgs = {
   skills: [],
   skillsUntrusted: [],
   skillsTrust: [],
+  deferTools: [],
   skillsList: false,
   listTools: false,
   listContext: false,
@@ -295,6 +302,9 @@ export function parseFlags(argv: string[]): Partial<CliArgs> {
         break;
       case "--skills-trust":
         (args.skillsTrust ??= []).push(next());
+        break;
+      case "--defer-tools":
+        (args.deferTools ??= []).push(next());
         break;
       case "--skills-list":
         args.skillsList = true;
@@ -590,6 +600,10 @@ Options:
                                 $XDG_CONFIG_HOME/agent/skills.trust.json, then exit
   --skills-list                 Print the discovered skills, their level, hash and trust
                                 status, then exit (needs no MCP server)
+  --defer-tools <pattern>       Defer tools whose names match (glob: * and ?; repeatable). A
+                                deferred tool stays out of the model's tool list until the model
+                                loads it with the built-in tool_search tool, so the cached prefix
+                                is not rebuilt as tools load; an unset pattern loads every tool
   --prompt <text>               One-shot prompt instead of the interactive REPL
   -i, --interactive             Force the interactive REPL
   --model <id>                  Pin one catalog model (disables adaptive selection)

@@ -58,6 +58,16 @@ describe("loadAgentConfig", () => {
     expect(() => loadAgentConfig(write("s3.yaml", "skills: 5"))).toThrow(/skills/);
   });
 
+  it("accepts deferTools as a string or a list", () => {
+    expect(loadAgentConfig(write("d.yaml", 'deferTools: "strata_*"')).deferTools).toEqual([
+      "strata_*",
+    ]);
+    expect(
+      loadAgentConfig(write("d2.yaml", "deferTools:\n  - strata_*\n  - basalt_*")).deferTools,
+    ).toEqual(["strata_*", "basalt_*"]);
+    expect(() => loadAgentConfig(write("d3.yaml", "deferTools: 5"))).toThrow(/deferTools/);
+  });
+
   it("accepts skillsUntrusted as a string or a list", () => {
     expect(loadAgentConfig(write("u.yaml", 'skillsUntrusted: "vendor"')).skillsUntrusted).toEqual([
       "vendor",

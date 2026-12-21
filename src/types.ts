@@ -38,6 +38,13 @@ export interface ToolSpec {
   serverName?: string;
   /** Standard MCP tool annotations (`destructiveHint`, `readOnlyHint`, ...). */
   annotations?: Record<string, unknown>;
+  /**
+   * Keep this definition out of the model's cached tool prefix until the model discovers it with
+   * the built-in `tool_search` tool (`defer_loading` in the Anthropic/OpenAI tool-search pattern).
+   * Set from the operator's `--defer-tools` patterns; a discovered tool is appended to the tool
+   * list from the next step on.
+   */
+  deferLoading?: boolean;
 }
 
 /**
